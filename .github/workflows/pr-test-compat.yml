@@ -18,6 +18,7 @@ on:
       - pkg/api/api.go
       - pkg/api/dtos/annotations.go
       - pkg/api/folder*.go
+      - pkg/api/http_server.go
       - pkg/apimachinery/**
       - pkg/apiserver/**
       - pkg/apis/**

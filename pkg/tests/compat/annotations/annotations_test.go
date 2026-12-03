@@ -84,6 +84,7 @@ func TestCompatUpdate(t *testing.T) {
 	client.requireAnnotation(ids.Region, initialRegion)
 	require.Equal(t, []int64{ids.Point}, client.listTaggedIDs(initialPoint.Tags...), "original point tags")
 	require.Equal(t, []int64{ids.Region}, client.listTaggedIDs(initialRegion.Tags...), "original region tags")
+	client.requireDashboardRegion(ids.Region)
 
 	point.Spec = updatedPoint
 	client.request(http.MethodPut, client.kubePath(annotationAPIVersion)+"/"+point.Name, point, http.StatusOK, nil)
@@ -110,6 +111,7 @@ func TestCompatVerify(t *testing.T) {
 	require.Equal(t, []int64{ids.Region}, client.listTaggedIDs(updatedRegion.Tags...), "updated region tags")
 	require.Empty(t, client.listTaggedIDs(initialPoint.Tags...), "original point tags")
 	require.Empty(t, client.listTaggedIDs(initialRegion.Tags...), "original region tags")
+	client.requireDashboardRegion(ids.Region)
 
 	client.request(http.MethodDelete, client.kubePath(annotationAPIVersion)+"/"+annotationName(ids.Point), nil, http.StatusOK, nil)
 	client.requireMissingAnnotation(ids.Point)
@@ -210,6 +212,25 @@ func (c *annotationClient) listTaggedIDs(tags ...string) []int64 {
 		ids = append(ids, annotation.ID)
 	}
 	return ids
+}
+
+func (c *annotationClient) requireDashboardRegion(id int64) {
+	t := c.t
+	t.Helper()
+	query := url.Values{"dashboardUID": {dashboardUID}}.Encode()
+
+	var legacy []annotationmodels.ItemDTO
+	c.request(http.MethodGet, legacyPath+"?"+query, nil, http.StatusOK, &legacy)
+	require.Len(t, legacy, 1, "legacy dashboard annotations")
+	require.Equal(t, id, legacy[0].ID)
+
+	for _, apiVersion := range c.apiVersions {
+		path := fmt.Sprintf("/apis/%s/namespaces/%s/search?%s", apiVersion, c.namespace, query)
+		var result annotationv1.AnnotationList
+		c.request(http.MethodGet, path, nil, http.StatusOK, &result)
+		require.Len(t, result.Items, 1, "dashboard annotation search for %s", apiVersion)
+		require.Equal(t, annotationName(id), result.Items[0].Name, apiVersion)
+	}
 }
 
 func (c *annotationClient) requireMissingAnnotation(id int64) {
