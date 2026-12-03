@@ -12,6 +12,7 @@ on:
       - '**/go.mod'
       - '**/go.sum'
       - apps/**
+      - conf/defaults.ini
       - pkg/api/annotations*.go
       - pkg/api/api.go
       - pkg/api/dtos/annotations.go

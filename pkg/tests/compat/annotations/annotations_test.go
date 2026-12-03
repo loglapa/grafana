@@ -29,17 +29,21 @@ func TestCompatSetup(t *testing.T) {
 	dir := compat.Dir(t)
 	client := newClient(t)
 
-	var dashboard struct {
-		UID string `json:"uid"`
+	dashboard := map[string]any{
+		"apiVersion": dashboardAPIVersion,
+		"kind":       "Dashboard",
+		"metadata":   map[string]any{"name": dashboardUID},
+		"spec": map[string]any{
+			"title":         "Compatibility annotation dashboard",
+			"schemaVersion": 41,
+			"panels": []any{
+				map[string]any{"id": panelID, "type": "text", "title": "Annotation panel"},
+			},
+		},
 	}
-	client.request(http.MethodPost, "/api/dashboards/db", json.RawMessage(`{
-		"dashboard": {
-			"uid": "compat-annotation-dashboard",
-			"title": "Compatibility annotation dashboard",
-			"panels": [{"id": 7, "type": "text", "title": "Annotation panel"}]
-		}
-	}`), http.StatusOK, &dashboard)
-	require.Equal(t, dashboardUID, dashboard.UID)
+	var created metav1.PartialObjectMetadata
+	client.request(http.MethodPost, client.dashboardsPath(), dashboard, http.StatusCreated, &created)
+	require.Equal(t, dashboardUID, created.Name)
 
 	var point struct {
 		ID int64 `json:"id"`
@@ -106,12 +110,13 @@ func TestCompatVerify(t *testing.T) {
 
 	client.request(http.MethodDelete, legacyAnnotationPath(ids.Region), nil, http.StatusOK, nil)
 	client.requireMissingAnnotation(ids.Region)
-	client.request(http.MethodDelete, "/api/dashboards/uid/"+dashboardUID, nil, http.StatusOK, nil)
+	client.request(http.MethodDelete, client.dashboardsPath()+"/"+dashboardUID, nil, http.StatusOK, nil)
 }
 
 const (
 	annotationAPIGroup   = "annotation.grafana.app"
 	annotationAPIVersion = annotationAPIGroup + "/v1beta1"
+	dashboardAPIVersion  = "dashboard.grafana.app/v1"
 	legacyPath           = "/api/annotations"
 	dashboardUID         = "compat-annotation-dashboard"
 	panelID              = int64(7)
@@ -240,7 +245,6 @@ type annotationClient struct {
 func newClient(t *testing.T) *annotationClient {
 	t.Helper()
 	t.Setenv("GF_ANNOTATIONS_APP_PLATFORM_ENABLED", "true")
-	t.Setenv("GF_ANNOTATIONS_APP_PLATFORM_STORE_BACKEND", "legacy-sql")
 	h := compat.NewHelper(t)
 	served := compat.Served(t, h)[schema.GroupResource{Group: annotationAPIGroup, Resource: "annotations"}]
 	require.Subset(t, served.Versions, []string{"v0alpha1", "v1beta1"})
@@ -258,6 +262,10 @@ func newClient(t *testing.T) *annotationClient {
 
 func (c *annotationClient) kubePath(apiVersion string) string {
 	return fmt.Sprintf("/apis/%s/namespaces/%s/annotations", apiVersion, c.namespace)
+}
+
+func (c *annotationClient) dashboardsPath() string {
+	return fmt.Sprintf("/apis/%s/namespaces/%s/dashboards", dashboardAPIVersion, c.namespace)
 }
 
 func (c *annotationClient) request(method, path string, payload any, status int, result any) {
