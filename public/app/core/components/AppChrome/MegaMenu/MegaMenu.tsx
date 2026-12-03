@@ -407,7 +407,6 @@ const getStyles = (theme: GrafanaTheme2, visualRefreshEnabled: boolean) => {
       flexDirection: 'column',
       listStyleType: 'none',
       padding: theme.spacing(1, 1, 2, 1),
-      // The menu's width, not 100%: the scroll area is as wide as its widest label, so rows would not truncate.
       [theme.breakpoints.up('md')]: {
         width: MENU_WIDTH,
       },

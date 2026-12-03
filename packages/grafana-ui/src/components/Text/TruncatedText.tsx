@@ -26,7 +26,6 @@ export const TruncatedText = React.forwardRef<HTMLElement, TruncatedTextProps>((
     []
   );
 
-  // Wrapping the text in a tooltip, or unwrapping it, replaces its element, so the observer has to follow it.
   useEffect(() => {
     const { current } = internalRef;
     if (current) {
