@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -103,6 +104,10 @@ func TestCompatVerify(t *testing.T) {
 	client := newClient(t)
 	client.requireAnnotation(ids.Point, updatedPoint)
 	client.requireAnnotation(ids.Region, updatedRegion)
+	require.Equal(t, []int64{ids.Point}, client.listTaggedIDs(updatedPoint.Tags...), "updated point tags")
+	require.Equal(t, []int64{ids.Region}, client.listTaggedIDs(updatedRegion.Tags...), "updated region tags")
+	require.Empty(t, client.listTaggedIDs(initialPoint.Tags...), "original point tags")
+	require.Empty(t, client.listTaggedIDs(initialRegion.Tags...), "original region tags")
 
 	client.request(http.MethodDelete, client.kubePath(annotationAPIVersion)+"/"+annotationName(ids.Point), nil, http.StatusOK, nil)
 	client.requireMissingAnnotation(ids.Point)
@@ -191,6 +196,18 @@ func (c *annotationClient) requireAnnotation(id int64, want annotationv1.Annotat
 		}
 	}
 	return &preferred
+}
+
+func (c *annotationClient) listTaggedIDs(tags ...string) []int64 {
+	c.t.Helper()
+	query := url.Values{"tags": tags}
+	var annotations []annotationmodels.ItemDTO
+	c.request(http.MethodGet, legacyPath+"?"+query.Encode(), nil, http.StatusOK, &annotations)
+	ids := make([]int64, 0, len(annotations))
+	for _, annotation := range annotations {
+		ids = append(ids, annotation.ID)
+	}
+	return ids
 }
 
 func (c *annotationClient) requireMissingAnnotation(id int64) {

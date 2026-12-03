@@ -614,6 +614,7 @@ approval_rules:
           - ^(?:(?:[^/]*(?:/|$))*)go\.sum$
           - ^apps\/(?:(?:[^/]*(?:/|$))*)$
           - ^conf\/defaults\.ini$
+          - ^pkg\/api\/accesscontrol\.go$
           - ^pkg\/api\/annotations(?:[^/]*)\.go$
           - ^pkg\/api\/api\.go$
           - ^pkg\/api\/dtos\/annotations\.go$
