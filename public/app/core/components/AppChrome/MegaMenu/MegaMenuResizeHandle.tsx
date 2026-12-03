@@ -1,5 +1,6 @@
 import { css } from '@emotion/css';
 import { type KeyboardEvent, type PointerEvent, useId, useRef } from 'react';
+import { useWindowSize } from 'react-use';
 
 import { type GrafanaTheme2 } from '@grafana/data';
 import { selectors } from '@grafana/e2e-selectors';
@@ -7,17 +8,22 @@ import { t } from '@grafana/i18n';
 import { reportInteraction } from '@grafana/runtime';
 import { useStyles2 } from '@grafana/ui';
 
-import { clampMenuWidth, DEFAULT_MENU_WIDTH, MIN_MENU_WIDTH } from './menuWidth';
-import { MENU_WIDTH_VARIABLE } from './useApplyMegaMenuWidth';
+import {
+  clampMenuWidth,
+  DEFAULT_MENU_WIDTH,
+  getMaxMenuWidth,
+  MENU_WIDTH_VARIABLE,
+  MIN_MENU_WIDTH,
+  toCssWidth,
+} from './menuWidth';
 
 const KEY_STEP = 16;
 const KEY_STEP_LARGE = 64;
 const RESIZING_ATTRIBUTE = 'data-mega-menu-resizing';
 
 interface Props {
+  /** The saved width, which the window can hold below what it says. */
   width: number;
-  /** The most the window allows right now. */
-  maxWidth: number;
   onWidthChange: (width: number) => void;
 }
 
@@ -26,10 +32,19 @@ interface Props {
  * on release, so the app doesn't render for every move. Arrow keys step it; Home or a double-click goes back to
  * the default.
  */
-export function MegaMenuResizeHandle({ width, maxWidth, onWidthChange }: Props) {
+export function MegaMenuResizeHandle({ width: savedWidth, onWidthChange }: Props) {
   const styles = useStyles2(getStyles);
+  const { width: viewportWidth } = useWindowSize();
+  const maxWidth = getMaxMenuWidth(viewportWidth);
+  const width = Math.min(savedWidth, maxWidth);
+  const withinWindow = (next: number) => Math.min(clampMenuWidth(next), maxWidth);
   const hintId = useId();
   const drag = useRef<{ pointerId: number; startX: number; startWidth: number; width: number } | null>(null);
+
+  const commit = (next: number, method: 'drag' | 'keyboard' | 'reset') => {
+    onWidthChange(next);
+    reportInteraction('grafana_mega_menu_resized', { method, width: next });
+  };
 
   const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) {
@@ -46,8 +61,8 @@ export function MegaMenuResizeHandle({ width, maxWidth, onWidthChange }: Props) 
     if (!active || active.pointerId !== event.pointerId) {
       return;
     }
-    active.width = clampMenuWidth(active.startWidth + (event.clientX - active.startX));
-    document.documentElement.style.setProperty(MENU_WIDTH_VARIABLE, `${active.width}px`);
+    active.width = withinWindow(active.startWidth + (event.clientX - active.startX));
+    document.documentElement.style.setProperty(MENU_WIDTH_VARIABLE, toCssWidth(active.width));
   };
 
   const onPointerEnd = (event: PointerEvent<HTMLDivElement>) => {
@@ -59,23 +74,19 @@ export function MegaMenuResizeHandle({ width, maxWidth, onWidthChange }: Props) 
     event.currentTarget.releasePointerCapture?.(event.pointerId);
     document.documentElement.removeAttribute(RESIZING_ATTRIBUTE);
     if (active.width !== active.startWidth) {
-      onWidthChange(active.width);
-      reportInteraction('grafana_mega_menu_resized', { method: 'drag', width: active.width });
+      commit(active.width, 'drag');
     }
   };
 
   const reset = () => {
-    onWidthChange(DEFAULT_MENU_WIDTH);
-    reportInteraction('grafana_mega_menu_resized', { method: 'reset', width: DEFAULT_MENU_WIDTH });
+    commit(DEFAULT_MENU_WIDTH, 'reset');
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const step = event.shiftKey ? KEY_STEP_LARGE : KEY_STEP;
     if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
       event.preventDefault();
-      const next = clampMenuWidth(width + (event.key === 'ArrowRight' ? step : -step));
-      onWidthChange(next);
-      reportInteraction('grafana_mega_menu_resized', { method: 'keyboard', width: next });
+      commit(withinWindow(width + (event.key === 'ArrowRight' ? step : -step)), 'keyboard');
     } else if (event.key === 'Home') {
       event.preventDefault();
       reset();
@@ -133,6 +144,10 @@ const getStyles = (theme: GrafanaTheme2) => {
       zIndex: 3,
       cursor: 'col-resize',
       touchAction: 'none',
+      // Below this the menu is not resizable.
+      [theme.breakpoints.down('md')]: {
+        display: 'none',
+      },
       '&::after': {
         content: '""',
         position: 'absolute',

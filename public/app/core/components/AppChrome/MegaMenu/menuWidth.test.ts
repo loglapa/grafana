@@ -1,4 +1,4 @@
-import { clampMenuWidth, getMaxMenuWidth } from './menuWidth';
+import { clampMenuWidth, getMaxMenuWidth, toCssWidth } from './menuWidth';
 
 describe('menu width limits', () => {
   it('leaves 60% of a narrow window to the page', () => {
@@ -11,9 +11,13 @@ describe('menu width limits', () => {
     expect(getMaxMenuWidth(300)).toBe(240);
   });
 
-  it('holds a saved width to what the window allows', () => {
-    expect(clampMenuWidth(560, 800)).toBe(320);
-    expect(clampMenuWidth(560, 1600)).toBe(560);
-    expect(clampMenuWidth(100, 1600)).toBe(240);
+  it('holds a width between the minimum and maximum', () => {
+    expect(clampMenuWidth(1000)).toBe(560);
+    expect(clampMenuWidth(100)).toBe(240);
+    expect(clampMenuWidth(400.4)).toBe(400);
+  });
+
+  it('leaves the window to cap a saved width in CSS', () => {
+    expect(toCssWidth(500)).toBe('clamp(240px, 500px, 40vw)');
   });
 });

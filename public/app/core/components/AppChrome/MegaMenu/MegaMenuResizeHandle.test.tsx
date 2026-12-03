@@ -1,11 +1,11 @@
 import { fireEvent, render, screen } from 'test/test-utils';
 
 import { MegaMenuResizeHandle } from './MegaMenuResizeHandle';
-import { MENU_WIDTH_VARIABLE } from './useApplyMegaMenuWidth';
+import { MENU_WIDTH_VARIABLE } from './menuWidth';
 
-const setup = (width = 320, maxWidth = 560) => {
+const setup = (width = 320) => {
   const onWidthChange = jest.fn();
-  const { user } = render(<MegaMenuResizeHandle width={width} maxWidth={maxWidth} onWidthChange={onWidthChange} />);
+  const { user } = render(<MegaMenuResizeHandle width={width} onWidthChange={onWidthChange} />);
   return { onWidthChange, user, handle: screen.getByRole('separator', { name: 'Resize menu' }) };
 };
 
@@ -54,7 +54,8 @@ describe('MegaMenuResizeHandle', () => {
   });
 
   it('announces the most the window allows', () => {
-    const { handle } = setup(320, 400);
+    window.innerWidth = 1000;
+    const { handle } = setup(320);
 
     expect(handle).toHaveAttribute('aria-valuemax', '400');
   });
@@ -100,7 +101,7 @@ describe('MegaMenuResizeHandle', () => {
     fireEvent.pointerDown(handle, { pointerId: 1, button: 0, clientX: 320 });
     fireEvent.pointerMove(handle, { pointerId: 1, clientX: 420 });
 
-    expect(document.documentElement.style.getPropertyValue(MENU_WIDTH_VARIABLE)).toBe('420px');
+    expect(document.documentElement.style.getPropertyValue(MENU_WIDTH_VARIABLE)).toBe('clamp(240px, 420px, 40vw)');
     expect(onWidthChange).not.toHaveBeenCalled();
 
     fireEvent.pointerUp(handle, { pointerId: 1, clientX: 420 });

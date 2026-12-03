@@ -87,7 +87,6 @@ describe('AppChromeService', () => {
 
   describe('menu width', () => {
     beforeEach(() => {
-      window.innerWidth = 1600;
       window.localStorage.removeItem(MENU_WIDTH_LOCAL_STORAGE_KEY);
     });
 
