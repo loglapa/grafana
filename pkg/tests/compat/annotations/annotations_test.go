@@ -82,6 +82,8 @@ func TestCompatUpdate(t *testing.T) {
 	client := newClient(t)
 	point := client.requireAnnotation(ids.Point, initialPoint)
 	client.requireAnnotation(ids.Region, initialRegion)
+	require.Equal(t, []int64{ids.Point}, client.listTaggedIDs(initialPoint.Tags...), "original point tags")
+	require.Equal(t, []int64{ids.Region}, client.listTaggedIDs(initialRegion.Tags...), "original region tags")
 
 	point.Spec = updatedPoint
 	client.request(http.MethodPut, client.kubePath(annotationAPIVersion)+"/"+point.Name, point, http.StatusOK, nil)

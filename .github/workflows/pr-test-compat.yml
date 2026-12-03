@@ -36,6 +36,7 @@ on:
       - pkg/services/dashboards/**
       - pkg/services/folder/**
       - pkg/services/sqlstore/migrations/**
+      - pkg/services/tag/**
       - pkg/setting/setting_annotations.go
       - pkg/storage/**
       - pkg/tests/apis/helper.go
