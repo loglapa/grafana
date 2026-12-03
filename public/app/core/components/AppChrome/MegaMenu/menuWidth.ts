@@ -1,6 +1,6 @@
 export const DEFAULT_MENU_WIDTH = 320;
 export const MIN_MENU_WIDTH = 240;
-export const MAX_MENU_WIDTH = 560;
+const MAX_MENU_WIDTH = 560;
 
 export const MENU_WIDTH_VARIABLE = '--mega-menu-width';
 // Falls back to the default while `grafana.megaMenuResizable` is off, because the variable is only set while it is on.
