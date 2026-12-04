@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { API_GROUP, API_VERSION } from '@grafana/api-clients/rtkq/folder/v1beta1';
 import { config } from '@grafana/runtime';
@@ -9,26 +9,43 @@ import { type SelectedItemRef, getSelectedItemRefs } from 'app/features/browse-d
 import { getDashboardAPI } from 'app/features/dashboard/api/dashboard_api';
 import { useIsProvisionedInstance } from 'app/features/provisioning/hooks/useIsProvisionedInstance';
 import { isItemManagedByRepository, isManagedByRepository } from 'app/features/provisioning/utils/managedResource';
+import { type QueryResponse } from 'app/features/search/service/types';
+import { extractManagerKind } from 'app/features/search/service/utils';
 import { useSearchStateManager } from 'app/features/search/state/SearchStateManager';
 import { useSelector } from 'app/types/store';
 
 import { findItem } from '../../browse-dashboards/state/utils';
 import { type DashboardTreeSelection } from '../../browse-dashboards/types';
 
-// Search results don't carry provisioning status yet, so resolve it per selected item.
+type ProvisioningCache = Record<SelectedItemRef['kind'], Record<string, boolean>>;
+
+/** Records what the loaded search rows say about each item, so those items need no request. */
+function cacheSearchRows(view: QueryResponse['view'], cache: ProvisioningCache) {
+  for (let i = 0; i < view.length; i++) {
+    // The view reuses one row object, so read it straight away
+    const { kind, uid, managedBy } = view.get(i);
+    if (kind === 'folder' || kind === 'dashboard') {
+      cache[kind][uid] = isItemManagedByRepository({ managedBy: extractManagerKind(managedBy) });
+    }
+  }
+}
+
+// A selection can outlive the search it was made in, so an item that the search rows no longer
+// hold is looked up once.
 export function useSelectionProvisioningStatus(
   selectedItems: Omit<DashboardTreeSelection, 'panel' | '$all'>,
   isParentProvisioned: boolean
 ) {
   const browseState = useSelector((state) => state.browseDashboards);
   const isProvisionedInstance = useIsProvisionedInstance();
-  const [, stateManager] = useSearchStateManager();
+  const [searchState, stateManager] = useSearchStateManager();
+  const searchResult = searchState.result;
   const isSearching = stateManager.hasSearchFilters();
   const provisioningEnabled = config.provisioningEnabled;
 
   const [status, setStatus] = useState({ hasProvisioned: false, hasNonProvisioned: false });
-  const [folderCache, setFolderCache] = useState<Record<string, boolean>>({});
-  const [dashboardCache, setDashboardCache] = useState<Record<string, boolean>>({});
+  // A ref, not state: remembering an answer must not re-render and restart the check below
+  const cache = useRef<ProvisioningCache>({ folder: {}, dashboard: {} });
 
   // Create folder resource client for k8s API
   const folderClient = useMemo(
@@ -51,38 +68,35 @@ export function useSelectionProvisioningStatus(
 
   const getFolderMeta = useCallback(
     async (uid: string) => {
-      if (folderCache[uid] !== undefined) {
-        return folderCache[uid];
+      if (cache.current.folder[uid] !== undefined) {
+        return cache.current.folder[uid];
       }
       try {
         const folder = await folderClient.get(uid);
         const result = isManagedByRepository(folder);
-        setFolderCache((prev) => ({ ...prev, [uid]: result }));
+        cache.current.folder[uid] = result;
         return result;
       } catch {
         return false;
       }
     },
-    [folderCache, folderClient]
+    [folderClient]
   );
 
-  const getDashboardMeta = useCallback(
-    async (uid: string) => {
-      if (dashboardCache[uid] !== undefined) {
-        return dashboardCache[uid];
-      }
-      try {
-        const api = await getDashboardAPI();
-        const dto = await api.getDashboardDTO(uid);
-        const result = isProvisionedDashboardFromMeta(dto);
-        setDashboardCache((prev) => ({ ...prev, [uid]: result }));
-        return result;
-      } catch {
-        return false;
-      }
-    },
-    [dashboardCache]
-  );
+  const getDashboardMeta = useCallback(async (uid: string) => {
+    if (cache.current.dashboard[uid] !== undefined) {
+      return cache.current.dashboard[uid];
+    }
+    try {
+      const api = await getDashboardAPI();
+      const dto = await api.getDashboardDTO(uid);
+      const result = isProvisionedDashboardFromMeta(dto);
+      cache.current.dashboard[uid] = result;
+      return result;
+    } catch {
+      return false;
+    }
+  }, []);
 
   const checkItemProvisioning = useCallback(
     async (kind: SelectedItemRef['kind'], uid: string): Promise<boolean> => {
@@ -107,6 +121,9 @@ export function useSelectionProvisioningStatus(
   );
 
   useEffect(() => {
+    // Set when the selection changes again, so a check that is no longer wanted stops
+    let superseded = false;
+
     const checkProvisioningStatus = async () => {
       // Early returns for simple cases
       if (isProvisionedInstance || isParentProvisioned) {
@@ -127,11 +144,18 @@ export function useSelectionProvisioningStatus(
         return;
       }
 
+      if (isSearching && searchResult) {
+        cacheSearchRows(searchResult.view, cache.current);
+      }
+
       let hasProvisioned = false;
       let hasNonProvisioned = false;
 
       for (const { kind, uid } of refs) {
         const isProvisioned = await checkItemProvisioning(kind, uid);
+        if (superseded) {
+          return;
+        }
 
         if (isProvisioned) {
           hasProvisioned = true;
@@ -149,7 +173,19 @@ export function useSelectionProvisioningStatus(
     };
 
     checkProvisioningStatus();
-  }, [selectedItems, isProvisionedInstance, isParentProvisioned, checkItemProvisioning, provisioningEnabled]);
+
+    return () => {
+      superseded = true;
+    };
+  }, [
+    selectedItems,
+    isProvisionedInstance,
+    isParentProvisioned,
+    checkItemProvisioning,
+    provisioningEnabled,
+    isSearching,
+    searchResult,
+  ]);
 
   return {
     hasProvisioned: status.hasProvisioned,
