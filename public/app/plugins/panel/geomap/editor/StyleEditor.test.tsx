@@ -10,7 +10,7 @@ import { StyleEditor } from './StyleEditor';
 describe('StyleEditor size field options', () => {
   beforeEach(() => mockComboboxRect());
 
-  async function openSizeOptions(sizeFieldType?: FieldType) {
+  function renderEditor(sizeFieldType?: FieldType, field?: string) {
     const frame = toDataFrame({
       fields: [
         { name: 'Population', type: FieldType.number, values: [42] },
@@ -19,19 +19,35 @@ describe('StyleEditor size field options', () => {
     });
     const { user } = render(
       <StyleEditor
-        value={defaultStyleConfig}
+        value={{ ...defaultStyleConfig, size: { ...defaultStyleConfig.size, field } }}
         context={{ data: [frame] }}
         item={{ settings: { hideSymbol: true, sizeFieldType } }}
         onChange={jest.fn()}
       />
     );
 
+    return user;
+  }
+
+  async function openSizeOptions(sizeFieldType?: FieldType) {
+    const user = renderEditor(sizeFieldType);
     await user.click(screen.getByRole('combobox', { name: 'Size' }));
     expect(await screen.findByRole('option', { name: 'Population' })).toBeInTheDocument();
   }
 
   it('offers only numeric fields when the marker size filter is set', async () => {
     await openSizeOptions(FieldType.number);
+    expect(screen.queryByRole('option', { name: 'City' })).not.toBeInTheDocument();
+  });
+
+  it('displays a saved string size field without offering it for selection', async () => {
+    const user = renderEditor(FieldType.number, 'City');
+    const size = screen.getByRole('combobox', { name: 'Size' });
+    expect(size).toHaveValue('City');
+    expect(screen.queryByText('Min')).not.toBeInTheDocument();
+    expect(screen.queryByText('Max')).not.toBeInTheDocument();
+    await user.click(size);
+    expect(await screen.findByRole('option', { name: 'Population' })).toBeInTheDocument();
     expect(screen.queryByRole('option', { name: 'City' })).not.toBeInTheDocument();
   });
 

@@ -277,6 +277,7 @@ describe('MatchersUI utils', () => {
       const values = result.current.map((o) => o.value);
       expect(values).toContain('DisplayB');
       expect(values).not.toContain('DisplayA');
+      expect(values).not.toContain('rawA');
     });
 
     it('uses OnlyBaseNames baseNameMode', () => {

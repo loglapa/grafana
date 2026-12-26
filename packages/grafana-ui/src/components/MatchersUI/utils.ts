@@ -203,7 +203,6 @@ export function useMatcherSelectOptions(
     }
 
     for (const { set, builder } of sets) {
-      const shouldCheckFieldType = fieldType && set === displayNames.display;
       for (const name of set) {
         if (!found && isFound(name)) {
           found = true;
@@ -211,7 +210,7 @@ export function useMatcherSelectOptions(
         if (scope && displayNames.scopes.get(name) !== scope) {
           continue;
         }
-        if (shouldCheckFieldType && fieldType !== displayNames.fields.get(name)?.type) {
+        if (fieldType && fieldType !== displayNames.fields.get(name)?.type) {
           continue;
         }
         options.push(builder(name));

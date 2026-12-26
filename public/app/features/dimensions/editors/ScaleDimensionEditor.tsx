@@ -25,8 +25,10 @@ export const ScaleDimensionEditor = (props: StandardEditorProps<ScaleDimensionCo
   );
 
   const fieldName = value?.field;
-  const isFixed = Boolean(!fieldName);
   const names = useFieldDisplayNames(context.data);
+  const selectedField = fieldName ? names.fields.get(fieldName) : undefined;
+  const isFixed =
+    !fieldName || (selectedField && settings?.filteredFieldType && selectedField.type !== settings.filteredFieldType);
   const selectOptions = useMatcherSelectOptions(names, fieldName, {
     firstItem: fixedValueOption,
     fieldType: settings?.filteredFieldType,
@@ -103,13 +105,12 @@ export const ScaleDimensionEditor = (props: StandardEditorProps<ScaleDimensionCo
   const maxInputId = useId();
 
   const val = value ?? {};
-  const selectedOption = isFixed ? fixedValueOption : selectOptions.find((v) => v.value === fieldName);
   return (
     <>
       <div>
         <Combobox
           id={id}
-          value={selectedOption}
+          value={fieldName || fixedValueOption.value}
           options={selectOptions}
           onChange={onSelectChange}
           noOptionsMessage={t('dimensions.scale-dimension-editor.noOptionsMessage-no-fields-found', 'No fields found')}
