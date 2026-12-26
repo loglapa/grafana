@@ -1,7 +1,9 @@
+import { renderHook } from '@testing-library/react';
 import { render, screen } from 'test/test-utils';
 
 import { FieldType, toDataFrame } from '@grafana/data';
 import { mockComboboxRect } from '@grafana/test-utils';
+import { useDimensionFieldOptions } from 'app/features/dimensions/editors/ScaleDimensionEditor';
 
 import { defaultStyleConfig } from '../style/types';
 
@@ -63,5 +65,22 @@ describe('StyleEditor size field options', () => {
   it('keeps string fields available for layers without a size filter', async () => {
     await openSizeOptions();
     expect(screen.getByRole('option', { name: 'City' })).toBeInTheDocument();
+  });
+});
+
+describe('numeric dimension options', () => {
+  it.each([true, false])('resolves a shared alias in frame order with numeric first=%s', (first) => {
+    const fields = [
+      { name: 'City', type: FieldType.number, values: [42] },
+      { name: 'Label', config: { displayName: 'City' }, type: FieldType.string, values: ['Oslo'] },
+    ];
+    const frames = [
+      toDataFrame({ name: 'A', fields: first ? fields : fields.reverse() }),
+      toDataFrame({ name: 'B', fields: [{ name: 'Other', type: FieldType.string, values: ['x'] }] }),
+    ];
+    const { result } = renderHook(() =>
+      useDimensionFieldOptions(frames, undefined, { label: 'Fixed', value: 'fixed' }, FieldType.number)
+    );
+    expect(result.current.selectOptions.filter(({ value }) => value === 'City')).toHaveLength(first ? 1 : 0);
   });
 });

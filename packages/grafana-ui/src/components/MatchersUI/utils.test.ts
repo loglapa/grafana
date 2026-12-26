@@ -280,6 +280,24 @@ describe('MatchersUI utils', () => {
       expect(result.current.map(({ value }) => value)).toEqual(['Count']);
     });
 
+    it('checks only raw aliases in base-only mode even when another field displays that name', () => {
+      const names = getFrameFieldsDisplayNames([
+        toDataFrame({
+          fields: [
+            { name: 'City', config: { displayName: 'Count' }, type: FieldType.number, values: [1] },
+            { name: 'Label', config: { displayName: 'City' }, type: FieldType.string, values: ['Oslo'] },
+          ],
+        }),
+      ]);
+      const { result } = renderHook(() =>
+        useMatcherSelectOptions(names, undefined, {
+          fieldType: FieldType.number,
+          baseNameMode: FieldNamePickerBaseNameMode.OnlyBaseNames,
+        })
+      );
+      expect(result.current.map(({ value }) => value)).toEqual(['City']);
+    });
+
     it('keeps a nested number separate from the series string with the same name', () => {
       const nested = toDataFrame({ fields: [{ name: 'City', type: FieldType.number, values: [1] }] });
       const names = getFrameFieldsDisplayNames([
@@ -291,9 +309,13 @@ describe('MatchersUI utils', () => {
         }),
       ]);
       const { result } = renderHook(() => ({
+        saved: useMatcherSelectOptions(names, 'City', { scope: 'nested' }),
+        overrides: useMatcherSelectOptions(names, undefined, { scope: 'nested' }),
         series: useMatcherSelectOptions(names, undefined, { fieldType: FieldType.number }),
         nested: useMatcherSelectOptions(names, undefined, { fieldType: FieldType.number, scope: 'nested' }),
       }));
+      expect(result.current.saved).toEqual([]);
+      expect(result.current.overrides).toEqual([]);
       expect(result.current.series).toEqual([]);
       expect(result.current.nested.map(({ value }) => value)).toEqual(['City']);
     });

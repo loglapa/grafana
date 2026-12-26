@@ -9,6 +9,7 @@ import { type ComboboxOption } from '../Combobox/types';
 
 interface NameMatch {
   display: boolean;
+  baseTypes: Set<string>;
   fields: Map<string, Field>;
 }
 
@@ -87,8 +88,11 @@ export function getFrameFieldsDisplayNames(
         let match = matches.get(name);
         // A display name shadows base aliases in the same scope, regardless of traversal order.
         if (!match || (display && !match.display)) {
-          match = { display, fields: new Map() };
+          match = { display, fields: new Map(), baseTypes: match?.baseTypes ?? new Set() };
           matches.set(name, match);
+        }
+        if (!display) {
+          match.baseTypes.add(field.type);
         }
         if (match.display !== display) {
           continue;
@@ -225,26 +229,31 @@ export function useMatcherSelectOptions(
       sets.push({ set: displayNames.raw, builder: baseFieldNameBuilder });
     } else {
       sets.push({ set: displayNames.display, builder: displayNameBuilder });
-    }
-    if (baseNameMode !== FieldNamePickerBaseNameMode.ExcludeBaseNames) {
-      sets.push({ set: displayNames.raw, builder: baseFieldNameBuilder });
+      if (baseNameMode !== FieldNamePickerBaseNameMode.ExcludeBaseNames) {
+        sets.push({ set: displayNames.raw, builder: baseFieldNameBuilder });
+      }
     }
 
     for (const { set, builder } of sets) {
       for (const name of set) {
-        const match = getMatch(name);
-        if (scope && !match && displayNames.scopes.get(name) !== scope) {
-          continue;
-        }
         if (name === currentName) {
           found = true;
         }
+        const match = getMatch(name);
+        // Untyped overrides save the scope from the single name-to-scope mapping.
+        if (scope && displayNames.scopes.get(name) !== scope && !(fieldType && match)) {
+          continue;
+        }
         if (fieldType) {
-          if (
-            match
-              ? match.display !== (set === displayNames.display) || !match.fields.has(fieldType)
-              : displayNames.fields.get(name)?.type !== fieldType
-          ) {
+          if (!match) {
+            if (displayNames.fields.get(name)?.type !== fieldType) {
+              continue;
+            }
+          } else if (baseNameMode === FieldNamePickerBaseNameMode.OnlyBaseNames) {
+            if (!match.baseTypes.has(fieldType)) {
+              continue;
+            }
+          } else if (match.display !== (set === displayNames.display) || !match.fields.has(fieldType)) {
             continue;
           }
         }
