@@ -1,10 +1,10 @@
-import { pinScrollIntoView, SCROLL_PIN_SETTLE_MS } from './pinScrollIntoView';
+import { pinScrollIntoView, SCROLL_PIN_MAX_MS, SCROLL_PIN_SETTLE_MS } from './pinScrollIntoView';
 
 class MockResizeObserver implements ResizeObserver {
   static instances: MockResizeObserver[] = [];
 
   observedTargets: Element[] = [];
-  disconnected = false;
+  disconnect = jest.fn();
 
   constructor(public callback: ResizeObserverCallback) {
     MockResizeObserver.instances.push(this);
@@ -14,10 +14,6 @@ class MockResizeObserver implements ResizeObserver {
     this.observedTargets.push(target);
   }
 
-  disconnect() {
-    this.disconnected = true;
-  }
-
   unobserve() {}
 }
 
@@ -25,6 +21,10 @@ describe('pinScrollIntoView', () => {
   let scrollIntoViewSpy: jest.Mock;
   let originalScrollIntoView: typeof HTMLElement.prototype.scrollIntoView;
   let originalResizeObserver: typeof ResizeObserver;
+
+  let boundary: HTMLDivElement;
+  let container: HTMLDivElement;
+  let cleanup: () => void;
 
   beforeEach(() => {
     jest.useFakeTimers();
@@ -39,19 +39,34 @@ describe('pinScrollIntoView', () => {
   });
 
   afterEach(() => {
+    cleanup();
+    boundary.remove();
     jest.useRealTimers();
     HTMLElement.prototype.scrollIntoView = originalScrollIntoView;
     global.ResizeObserver = originalResizeObserver;
   });
 
-  function setup() {
+  function setup(scope: 'tab' | 'overflow' | 'document' = 'tab') {
     const parent = document.createElement('div');
     const element = document.createElement('div');
     parent.appendChild(element);
-    document.body.appendChild(parent);
+    container = document.createElement('div');
+    container.tabIndex = 0;
+    boundary = document.createElement('div');
+    if (scope === 'tab') {
+      boundary.dataset.panelTabScrollBoundary = '';
+    } else if (scope === 'overflow') {
+      Object.defineProperty(container, 'scrollHeight', { value: 300 });
+    }
+    container.style.overflowY = 'auto';
+    parent.style.overflowY = 'auto';
+    container.appendChild(parent);
+    boundary.appendChild(container);
+    document.body.appendChild(boundary);
 
     const onDone = jest.fn();
     const cancel = pinScrollIntoView(element, onDone);
+    cleanup = cancel;
     const observer = MockResizeObserver.instances[0];
 
     return {
@@ -124,7 +139,8 @@ describe('pinScrollIntoView', () => {
 
     jest.advanceTimersByTime(1);
     expect(onDone).toHaveBeenCalledTimes(1);
-    expect(observer.disconnected).toBe(true);
+    expect(observer.disconnect).toHaveBeenCalledTimes(1);
+    expect(jest.getTimerCount()).toBe(0);
   });
 
   it('restarts the settle window on every height change', () => {
@@ -140,28 +156,107 @@ describe('pinScrollIntoView', () => {
     expect(onDone).toHaveBeenCalledTimes(1);
   });
 
-  it('stops pinning and reports done on the first user scroll gesture', () => {
-    const { onDone, observer } = setup();
+  it('finishes at the original deadline even if the layout never settles', () => {
+    const { fireResize, onDone, observer, cancel } = setup();
 
-    window.dispatchEvent(new Event('wheel'));
+    for (let elapsed = 1000; elapsed < SCROLL_PIN_MAX_MS; elapsed += 1000) {
+      jest.advanceTimersByTime(1000);
+      fireResize(elapsed);
+    }
+    jest.advanceTimersByTime(999);
+    expect(onDone).not.toHaveBeenCalled();
+    jest.advanceTimersByTime(1);
 
+    cancel();
+    fireResize(6000);
+    expect(scrollIntoViewSpy).toHaveBeenCalledTimes(5);
     expect(onDone).toHaveBeenCalledTimes(1);
-    expect(observer.disconnected).toBe(true);
+    expect(observer.disconnect).toHaveBeenCalledTimes(1);
+    expect(jest.getTimerCount()).toBe(0);
+  });
 
-    // The settle timer must not report done a second time.
-    jest.advanceTimersByTime(SCROLL_PIN_SETTLE_MS);
+  it.each(['wheel', 'touchmove', 'pointerdown', 'mousedown'])('yields once on %s', (type) => {
+    const { element, onDone, observer, fireResize, cancel } = setup();
+    const remove = jest.spyOn(container, 'removeEventListener');
+
+    const target = type === 'mousedown' ? container : element;
+    if (type === 'pointerdown') {
+      target.addEventListener(type, (event) => event.stopPropagation());
+    }
+    target.dispatchEvent(new Event(type, { bubbles: true }));
+    expect(onDone).toHaveBeenCalledTimes(1);
+    expect(jest.getTimerCount()).toBe(0);
+
+    container.dispatchEvent(new Event('wheel'));
+    fireResize(100);
+    cancel();
+    jest.advanceTimersByTime(SCROLL_PIN_MAX_MS);
+    expect(scrollIntoViewSpy).toHaveBeenCalledTimes(1);
+    expect(observer.disconnect).toHaveBeenCalledTimes(1);
+    expect(remove.mock.calls.map(([name]) => name).sort()).toEqual([
+      'keydown',
+      'mousedown',
+      'pointerdown',
+      'touchmove',
+      'wheel',
+    ]);
+    expect(onDone).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['PageDown', 'ArrowDown', ' '])('only yields to %p on the scroll container', (key) => {
+    const { element, onDone, fireResize } = setup();
+    const editor = document.createElement('textarea');
+    element.appendChild(editor);
+    editor.focus();
+    jest.advanceTimersByTime(0);
+    editor.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+    container.dispatchEvent(new Event('scroll'));
+    document.body.dispatchEvent(new Event('wheel', { bubbles: true }));
+    fireResize(100);
+    expect(document.activeElement).toBe(editor);
+    expect(scrollIntoViewSpy).toHaveBeenCalledTimes(2);
+    expect(onDone).not.toHaveBeenCalled();
+
+    container.focus();
+    expect(document.activeElement).toBe(container);
+    container.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', bubbles: true }));
+    expect(onDone).not.toHaveBeenCalled();
+    container.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+    expect(onDone).toHaveBeenCalledTimes(1);
+    expect(jest.getTimerCount()).toBe(0);
+  });
+
+  it('uses the overflowing viewport outside a non-scrolling auto wrapper', () => {
+    const { onDone } = setup('overflow');
+
+    container.dispatchEvent(new Event('mousedown'));
+    expect(onDone).toHaveBeenCalledTimes(1);
+  });
+
+  it('handles document scrolling without yielding to gestures in unrelated regions', () => {
+    const { onDone } = setup('document');
+    container.dispatchEvent(new Event('wheel', { bubbles: true }));
+    expect(onDone).not.toHaveBeenCalled();
+
+    container.focus();
+    container.blur();
+    expect(document.activeElement).toBe(document.body);
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'PageDown', bubbles: true }));
     expect(onDone).toHaveBeenCalledTimes(1);
   });
 
   it('cancel stops pinning without reporting done', () => {
-    const { onDone, cancel, observer } = setup();
+    const { onDone, cancel, observer, fireResize } = setup();
 
     cancel();
+    cancel();
+    fireResize(100);
+    expect(jest.getTimerCount()).toBe(0);
+    jest.advanceTimersByTime(SCROLL_PIN_MAX_MS);
+    container.dispatchEvent(new Event('wheel'));
 
-    jest.advanceTimersByTime(SCROLL_PIN_SETTLE_MS);
-    window.dispatchEvent(new Event('wheel'));
-
+    expect(scrollIntoViewSpy).toHaveBeenCalledTimes(1);
     expect(onDone).not.toHaveBeenCalled();
-    expect(observer.disconnected).toBe(true);
+    expect(observer.disconnect).toHaveBeenCalledTimes(1);
   });
 });
