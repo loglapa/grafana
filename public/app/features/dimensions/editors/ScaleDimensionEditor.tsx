@@ -11,7 +11,9 @@ import { NumberInput } from 'app/core/components/OptionsUI/NumberInput';
 import { validateScaleOptions, validateScaleConfig } from '../scale';
 import { type ScaleDimensionOptions } from '../types';
 
-export const ScaleDimensionEditor = (props: StandardEditorProps<ScaleDimensionConfig, ScaleDimensionOptions>) => {
+export const ScaleDimensionEditor = (
+  props: StandardEditorProps<ScaleDimensionConfig, ScaleDimensionOptions> & { fixedForFilteredField?: boolean }
+) => {
   const { value, context, onChange, item, id } = props;
   const { settings } = item;
   const styles = useStyles2(getStyles);
@@ -28,7 +30,11 @@ export const ScaleDimensionEditor = (props: StandardEditorProps<ScaleDimensionCo
   const names = useFieldDisplayNames(context.data);
   const selectedField = fieldName ? names.fields.get(fieldName) : undefined;
   const isFixed =
-    !fieldName || (selectedField && settings?.filteredFieldType && selectedField.type !== settings.filteredFieldType);
+    !fieldName ||
+    (props.fixedForFilteredField &&
+      selectedField &&
+      settings?.filteredFieldType &&
+      !names.fieldTypes?.get(fieldName)?.has(settings.filteredFieldType));
   const selectOptions = useMatcherSelectOptions(names, fieldName, {
     firstItem: fixedValueOption,
     fieldType: settings?.filteredFieldType,

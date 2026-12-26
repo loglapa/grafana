@@ -17,6 +17,9 @@ export interface FrameFieldsDisplayNames {
   // raw field names (that are explicitly not visible)
   raw: Set<string>;
 
+  // A base name can refer to different types across frames.
+  fieldTypes?: Map<string, Set<FieldType>>;
+
   // Field mappings (duplicates are not supported)
   fields: Map<string, Field>;
 
@@ -50,6 +53,7 @@ export function getFrameFieldsDisplayNames(
       display: new Set(),
       raw: new Set(),
       fields: new Map(),
+      fieldTypes: new Map<string, Set<FieldType>>(),
       scopes: new Map(),
     } satisfies FrameFieldsDisplayNames);
 
@@ -65,6 +69,11 @@ export function getFrameFieldsDisplayNames(
         continue;
       }
       const disp = getFieldDisplayName(field, frame, parentData);
+      for (const name of new Set([disp, field.name])) {
+        const types = names.fieldTypes?.get(name) ?? new Set<FieldType>();
+        types.add(field.type);
+        names.fieldTypes?.set(name, types);
+      }
       names.display.add(disp);
       names.fields.set(disp, field);
       names.scopes.set(disp, scope);
@@ -210,7 +219,10 @@ export function useMatcherSelectOptions(
         if (scope && displayNames.scopes.get(name) !== scope) {
           continue;
         }
-        if (fieldType && fieldType !== displayNames.fields.get(name)?.type) {
+        if (
+          fieldType &&
+          !(displayNames.fieldTypes?.get(name)?.has(fieldType) ?? displayNames.fields.get(name)?.type === fieldType)
+        ) {
           continue;
         }
         options.push(builder(name));

@@ -270,6 +270,16 @@ describe('MatchersUI utils', () => {
       expect(values).not.toContain('SeriesField');
     });
 
+    it.each([true, false])('retains numeric shared base names with numeric first=%s', (first) => {
+      const frames = [
+        toDataFrame({ name: 'A', fields: [{ name: 'Value', type: FieldType.number, values: [1] }] }),
+        toDataFrame({ name: 'B', fields: [{ name: 'Value', type: FieldType.string, values: ['x'] }] }),
+      ];
+      const names = getFrameFieldsDisplayNames(first ? frames : frames.reverse());
+      const { result } = renderHook(() => useMatcherSelectOptions(names, undefined, { fieldType: FieldType.number }));
+      expect(result.current.map((option) => option.value)).toContain('Value');
+    });
+
     it('filters by fieldType when provided', () => {
       const { result } = renderHook(() =>
         useMatcherSelectOptions(displayNames, undefined, { fieldType: FieldType.number })

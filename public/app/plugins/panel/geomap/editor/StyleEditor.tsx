@@ -240,6 +240,7 @@ export const StyleEditor = (props: Props) => {
     <Box display="flex" direction="column" gap={2} marginBottom={2}>
       <Field label={t('geomap.style-editor.label-size', 'Size')} noMargin>
         <ScaleDimensionEditor
+          fixedForFilteredField
           id={sizeId}
           value={value?.size ?? defaultStyleConfig.size}
           context={context}

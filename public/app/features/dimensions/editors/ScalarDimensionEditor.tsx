@@ -96,7 +96,7 @@ export const ScalarDimensionEditor = ({ value, context, onChange, item }: Props)
 
   const val = value ?? {};
   const mode = value?.mode ?? ScalarDimensionMode.Mod;
-  const selectedOption = isFixed ? fixedValueOption : selectOptions.find((v) => v.value === fieldName);
+  const selectedOption = isFixed ? fixedValueOption : fieldName;
   return (
     <>
       <InlineFieldRow>
