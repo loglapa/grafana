@@ -4,6 +4,7 @@ import { type Observable, of } from 'rxjs';
 
 import {
   type FieldConfigPropertyItem,
+  type FieldType,
   type StandardEditorProps,
   type StandardEditorsRegistryItem,
   type FrameMatcher,
@@ -52,6 +53,7 @@ interface StyleEditorOptions {
   layerInfo?: Observable<LayerContentInfo>;
   simpleFixedValues?: boolean;
   displayRotation?: boolean;
+  sizeFieldType?: FieldType;
   hideSymbol?: boolean;
   frameMatcher?: FrameMatcher;
 }
@@ -247,6 +249,7 @@ export const StyleEditor = (props: Props) => {
               settings: {
                 min: 1,
                 max: 100,
+                filteredFieldType: settings?.sizeFieldType,
               },
             } as StandardEditorsRegistryItem
           }
