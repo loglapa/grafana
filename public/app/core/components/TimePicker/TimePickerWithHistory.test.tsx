@@ -153,6 +153,21 @@ describe('TimePickerWithHistory', () => {
     expect(screen.queryByText(/2022-12-02 00:00:00 to 2022-12-02 23:59:59/i)).toBeInTheDocument();
   });
 
+  it('updates the mounted picker when storage drops a write', async () => {
+    window.localStorage.setItem(LOCAL_STORAGE_KEY, '[]');
+    render(<TimePickerWithHistory value={getDefaultTimeRange()} {...props} />);
+    const { from, to } = NEW_LOCAL_STORAGE[0];
+    const write = jest.spyOn(store, 'set').mockImplementationOnce(() => {});
+    try {
+      act(() => appendToTimePickerHistory({ from: dateTime(from), to: dateTime(to) }));
+      await userEvent.click(screen.getByLabelText(/Time range selected/));
+      expect(screen.getByText(/2022-12-03 00:00:00 to 2022-12-03 23:59:59/i)).toBeInTheDocument();
+      expect(store.get(LOCAL_STORAGE_KEY)).toBe('[]');
+    } finally {
+      write.mockRestore();
+    }
+  });
+
   it('shows an externally added range without remounting the picker', async () => {
     render(<TimePickerWithHistory value={getDefaultTimeRange()} {...props} />);
     const { from, to } = NEW_LOCAL_STORAGE[0];

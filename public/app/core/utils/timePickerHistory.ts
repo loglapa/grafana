@@ -10,12 +10,25 @@ interface TimePickerHistoryItem {
   to: string;
 }
 
+const sessionListeners = new Set<() => void>();
+let fallback: { stored: string | undefined; snapshot: string } | undefined;
+
 export function subscribeToTimePickerHistory(listener: () => void) {
-  return store.subscribe(LOCAL_STORAGE_KEY, listener);
+  sessionListeners.add(listener);
+  const unsubscribe = store.subscribe(LOCAL_STORAGE_KEY, listener);
+  return () => {
+    sessionListeners.delete(listener);
+    unsubscribe();
+  };
 }
 
 export function getTimePickerHistorySnapshot(): string | undefined {
-  return store.get(LOCAL_STORAGE_KEY);
+  const stored = store.get(LOCAL_STORAGE_KEY);
+  if (fallback && fallback.stored === stored) {
+    return fallback.snapshot;
+  }
+  fallback = undefined;
+  return stored;
 }
 
 export function readTimePickerHistory(snapshot: string | undefined): TimePickerHistoryItem[] {
@@ -58,6 +71,14 @@ export function appendToTimePickerHistory({ from, to }: RawTimeRange) {
   const serialized = JSON.stringify(next);
   if (serialized !== snapshot) {
     store.set(LOCAL_STORAGE_KEY, serialized);
+    // Store silently drops quota failures. Keep the picker usable until storage changes.
+    const stored = store.get(LOCAL_STORAGE_KEY);
+    if (stored !== serialized) {
+      fallback = { stored, snapshot: serialized };
+      sessionListeners.forEach((listener) => listener());
+    } else {
+      fallback = undefined;
+    }
   }
 }
 
