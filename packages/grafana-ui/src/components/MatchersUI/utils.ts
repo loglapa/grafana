@@ -7,6 +7,11 @@ import { type MatcherScope } from '@grafana/schema';
 import { getFieldTypeIcon } from '../../types/icon';
 import { type ComboboxOption } from '../Combobox/types';
 
+interface NameMatch {
+  display: boolean;
+  fields: Map<string, Field>;
+}
+
 /**
  * @internal
  */
@@ -18,7 +23,7 @@ export interface FrameFieldsDisplayNames {
   raw: Set<string>;
 
   // A base name can refer to different types across frames.
-  fieldTypes?: Map<string, Set<FieldType>>;
+  matches?: Map<MatcherScope, Map<string, NameMatch>>;
 
   // Field mappings (duplicates are not supported)
   fields: Map<string, Field>;
@@ -53,9 +58,12 @@ export function getFrameFieldsDisplayNames(
       display: new Set(),
       raw: new Set(),
       fields: new Map(),
-      fieldTypes: new Map<string, Set<FieldType>>(),
+      matches: new Map<MatcherScope, Map<string, NameMatch>>(),
       scopes: new Map(),
     } satisfies FrameFieldsDisplayNames);
+
+  const matches = names.matches?.get(scope) ?? new Map<string, NameMatch>();
+  names.matches?.set(scope, matches);
 
   for (const frame of data) {
     for (const field of frame.fields) {
@@ -69,19 +77,27 @@ export function getFrameFieldsDisplayNames(
         continue;
       }
       const disp = getFieldDisplayName(field, frame, parentData);
-      for (const name of new Set([disp, field.name])) {
-        const types = names.fieldTypes?.get(name) ?? new Set<FieldType>();
-        types.add(field.type);
-        names.fieldTypes?.set(name, types);
-      }
       names.display.add(disp);
-      names.fields.set(disp, field);
-      names.scopes.set(disp, scope);
-
       if (field.name && disp !== field.name) {
         names.raw.add(field.name);
-        names.fields.set(field.name, field);
-        names.scopes.set(field.name, scope);
+      }
+
+      for (const name of new Set([disp, field.name])) {
+        const display = name === disp;
+        let match = matches.get(name);
+        // A display name shadows base aliases in the same scope, regardless of traversal order.
+        if (!match || (display && !match.display)) {
+          match = { display, fields: new Map() };
+          matches.set(name, match);
+        }
+        if (match.display !== display) {
+          continue;
+        }
+        match.fields.set(field.type, field);
+        if (scope !== 'nested' || !names.scopes.has(name) || names.scopes.get(name) === 'nested') {
+          names.fields.set(name, field);
+          names.scopes.set(name, scope);
+        }
       }
     }
   }
@@ -169,7 +185,10 @@ export function useMatcherSelectOptions(
 
     const uniqueScopes = new Set(displayNames.scopes.values());
     const shouldShowScopes = !scope && uniqueScopes.size > 1;
-    const isFound = (name: string) => name === currentName && (scope ? displayNames.scopes.get(name) === scope : true);
+    const getMatch = (name: string) => {
+      const selectedScope = scope ?? displayNames.scopes.get(name);
+      return selectedScope && displayNames.matches?.get(selectedScope)?.get(name);
+    };
     const getGroup = (name: string) =>
       shouldShowScopes ? getGroupLabelForScope(displayNames.scopes.get(name)) : undefined;
     const optionFactory =
@@ -184,7 +203,7 @@ export function useMatcherSelectOptions(
     const displayNameBuilder = optionFactory(
       (name) => name,
       (name) => {
-        const field = displayNames.fields.get(name);
+        const field = (fieldType && getMatch(name)?.fields.get(fieldType)) || displayNames.fields.get(name);
         if (!field) {
           return;
         }
@@ -213,17 +232,21 @@ export function useMatcherSelectOptions(
 
     for (const { set, builder } of sets) {
       for (const name of set) {
-        if (!found && isFound(name)) {
+        const match = getMatch(name);
+        if (scope && !match && displayNames.scopes.get(name) !== scope) {
+          continue;
+        }
+        if (name === currentName) {
           found = true;
         }
-        if (scope && displayNames.scopes.get(name) !== scope) {
-          continue;
-        }
-        if (
-          fieldType &&
-          !(displayNames.fieldTypes?.get(name)?.has(fieldType) ?? displayNames.fields.get(name)?.type === fieldType)
-        ) {
-          continue;
+        if (fieldType) {
+          if (
+            match
+              ? match.display !== (set === displayNames.display) || !match.fields.has(fieldType)
+              : displayNames.fields.get(name)?.type !== fieldType
+          ) {
+            continue;
+          }
         }
         options.push(builder(name));
       }

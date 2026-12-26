@@ -10,11 +10,12 @@ import { StyleEditor } from './StyleEditor';
 describe('StyleEditor size field options', () => {
   beforeEach(() => mockComboboxRect());
 
-  function renderEditor(sizeFieldType?: FieldType, field?: string) {
+  function renderEditor(sizeFieldType?: FieldType, field?: string, collision = false) {
     const frame = toDataFrame({
       fields: [
         { name: 'Population', type: FieldType.number, values: [42] },
         { name: 'City', type: FieldType.string, values: ['Oslo'] },
+        ...(collision ? [{ name: 'Count', config: { displayName: 'City' }, type: FieldType.number, values: [1] }] : []),
       ],
     });
     const { user } = render(
@@ -49,6 +50,14 @@ describe('StyleEditor size field options', () => {
     await user.click(size);
     expect(await screen.findByRole('option', { name: 'Population' })).toBeInTheDocument();
     expect(screen.queryByRole('option', { name: 'City' })).not.toBeInTheDocument();
+  });
+
+  it('uses the first raw match when a later numeric display name collides', async () => {
+    const user = renderEditor(FieldType.number, 'City', true);
+    expect(screen.queryByText('Min')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('combobox', { name: 'Size' }));
+    expect(await screen.findByRole('option', { name: 'Population' })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: /City/ })).not.toBeInTheDocument();
   });
 
   it('keeps string fields available for layers without a size filter', async () => {

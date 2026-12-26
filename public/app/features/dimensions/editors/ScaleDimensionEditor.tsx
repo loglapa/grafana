@@ -10,6 +10,7 @@ import { NumberInput } from 'app/core/components/OptionsUI/NumberInput';
 
 import { validateScaleOptions, validateScaleConfig } from '../scale';
 import { type ScaleDimensionOptions } from '../types';
+import { findField } from '../utils';
 
 export const ScaleDimensionEditor = (
   props: StandardEditorProps<ScaleDimensionConfig, ScaleDimensionOptions> & { fixedForFilteredField?: boolean }
@@ -28,17 +29,32 @@ export const ScaleDimensionEditor = (
 
   const fieldName = value?.field;
   const names = useFieldDisplayNames(context.data);
-  const selectedField = fieldName ? names.fields.get(fieldName) : undefined;
-  const isFixed =
-    !fieldName ||
-    (props.fixedForFilteredField &&
-      selectedField &&
-      settings?.filteredFieldType &&
-      !names.fieldTypes?.get(fieldName)?.has(settings.filteredFieldType));
-  const selectOptions = useMatcherSelectOptions(names, fieldName, {
+  const markerType = props.fixedForFilteredField ? settings?.filteredFieldType : undefined;
+  const options = useMatcherSelectOptions(names, fieldName, {
     firstItem: fixedValueOption,
-    fieldType: settings?.filteredFieldType,
+    fieldType: markerType ? undefined : settings?.filteredFieldType,
+    scope: markerType ? 'series' : undefined,
   });
+  // Marker dimensions resolve the first matching raw or display name in each top-level frame.
+  const { selectOptions, isFixed } = useMemo(() => {
+    if (!markerType) {
+      return { selectOptions: options, isFixed: !fieldName };
+    }
+    const seen = new Set<string>();
+    const selectOptions = options.filter(({ value }) => {
+      if (value === fixedValueOption.value || !names.fields.has(value)) {
+        return true;
+      }
+      if (seen.has(value)) {
+        return false;
+      }
+      seen.add(value);
+      return context.data.some((frame) => findField(frame, value)?.type === markerType);
+    });
+    const isFixed =
+      !fieldName || (names.fields.has(fieldName) && !selectOptions.some(({ value }) => value === fieldName));
+    return { selectOptions, isFixed };
+  }, [context.data, fieldName, fixedValueOption, markerType, names, options]);
   const minMaxStep = useMemo(() => {
     return validateScaleOptions(settings);
   }, [settings]);
