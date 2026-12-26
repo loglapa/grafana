@@ -919,6 +919,30 @@ describe('TableNG', () => {
   });
 
   describe('Nested tables', () => {
+    it('shares sorting between nested headers with different display names', async () => {
+      const user = userEvent.setup();
+      const data = createNestedDataFrame({ custom: { expandAllRows: true } });
+      const frames: DataFrame[][] = data.fields.find((field) => field.type === FieldType.nestedFrames)!.values;
+      const first = frames[0][0];
+      const fields = [...first.fields];
+      fields[1] = {
+        ...fields[1],
+        config: { ...fields[1].config, displayName: 'Second label' },
+        state: undefined,
+        values: ['S2', 'S1'],
+      };
+      frames[1] = [{ ...first, fields }];
+
+      render(<TableNG data={data} width={800} height={600} />);
+      const children = () => screen.getAllByText(/^[NS][12]$/).map((cell) => cell.textContent);
+
+      await user.click(screen.getByTitle('Nested A'));
+      expect(children()).toEqual(['N1', 'N2', 'S1', 'S2']);
+
+      await user.click(screen.getByTitle('Second label'));
+      expect(children()).toEqual(['N2', 'N1', 'S2', 'S1']);
+    });
+
     it.each([
       { scenario: 'matching', order: [0, 1, 2], valid: true },
       { scenario: 'renamed', order: [0, 1, 2], valid: false },

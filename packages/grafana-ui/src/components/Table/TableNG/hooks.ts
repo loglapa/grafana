@@ -379,6 +379,14 @@ export const useRowCompiler = (dataFrame: DataFrame, nestedFramesFieldName?: str
   );
 };
 
+// Compatible frames have the same field order, but grid keys use each frame's display names.
+function translateSortColumns(sortColumns: SortColumn[], from: Field[], to: Field[]): SortColumn[] {
+  return sortColumns.map((column) => {
+    const index = from.findIndex((field) => getDisplayName(field) === column.columnKey);
+    return index < 0 ? column : { ...column, columnKey: getDisplayName(to[index]) };
+  });
+}
+
 export const useNestedRows = (
   rows: TableRow[],
   nestedData: Array<DataFrame | undefined> | undefined,
@@ -429,16 +437,23 @@ export const useNestedRows = (
       const compileRows = relabeled ? compileFrameToRecords(fields.map(getDisplayName)) : frameToRecords;
       const rawRows = compileRows(nestedFrame, parentRow.__index);
       const filterResult = transformTableFilters(rawRows, nestedFrame.fields, view?.filters ?? [], parentRow.__index);
+      const relabeledSort = relabeled
+        ? {
+            columns: translateSortColumns(sortColumns, columns, fields),
+            toReference: (next: SortColumn[]) => translateSortColumns(next, fields, columns),
+          }
+        : undefined;
       const sortedRows = applySort(
         filterResult.filteredRows,
         nestedFrame.fields,
-        sortColumns,
+        relabeledSort?.columns ?? sortColumns,
         getColumnTypes(nestedFrame.fields)
       );
       result[parentRow.__index] = {
         raw: rawRows,
         final: sortedRows,
         filterResult,
+        relabeledSort,
         relabeledFields: relabeled ? prepareFieldsForDisplay(fields.filter(isVisibleField), theme) : undefined,
       };
     }
