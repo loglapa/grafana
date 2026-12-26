@@ -47,6 +47,8 @@ export function pinScrollIntoView(element: HTMLElement, onDone?: () => void): ()
   const deadline = performance.now() + SCROLL_PIN_MAX_MS;
   const container = getScrollContainer(element);
   const doc = element.ownerDocument;
+  const boundary = element.closest('[data-panel-tab-scroll-boundary]');
+  const outer = boundary instanceof HTMLElement ? getScrollContainer(boundary) : undefined;
   const content = element.parentElement;
   element.scrollIntoView({ behavior: 'smooth', block: 'start' });
 
@@ -66,6 +68,13 @@ export function pinScrollIntoView(element: HTMLElement, onDone?: () => void): ()
     container.removeEventListener('pointerdown', onGesture, true);
     container.removeEventListener('mousedown', onGesture, true);
     container.removeEventListener('keydown', onKeyDown);
+    if (outer) {
+      outer.removeEventListener('wheel', onOuterGesture);
+      outer.removeEventListener('touchmove', onOuterGesture);
+      outer.removeEventListener('keydown', onKeyDown);
+      doc.removeEventListener('pointerdown', onOuterGesture, true);
+      doc.removeEventListener('mousedown', onOuterGesture, true);
+    }
   };
 
   const finish = () => {
@@ -76,7 +85,24 @@ export function pinScrollIntoView(element: HTMLElement, onDone?: () => void): ()
   };
 
   const isViewport = (target: EventTarget | null) =>
-    target === container || (container === doc.documentElement && target === doc.body);
+    target === container ||
+    target === outer ||
+    ((container === doc.documentElement || outer === doc.documentElement) && target === doc.body);
+
+  const onOuterGesture = (event: Event) => {
+    const target = event.target;
+    if (!(target instanceof Element) || !outer) {
+      return;
+    }
+    const splitter = target.closest('[role="separator"]');
+    if (splitter?.parentElement?.contains(element) || target === outer) {
+      finish();
+    } else if (event.type === 'wheel' || event.type === 'touchmove') {
+      if (outer !== doc.documentElement || outer.scrollHeight > outer.clientHeight) {
+        finish();
+      }
+    }
+  };
 
   const onGesture = (event: Event) => {
     if (
@@ -146,6 +172,13 @@ export function pinScrollIntoView(element: HTMLElement, onDone?: () => void): ()
   container.addEventListener('pointerdown', onGesture, true);
   container.addEventListener('mousedown', onGesture, true);
   container.addEventListener('keydown', onKeyDown);
+  if (outer) {
+    outer.addEventListener('wheel', onOuterGesture, { passive: true });
+    outer.addEventListener('touchmove', onOuterGesture, { passive: true });
+    outer.addEventListener('keydown', onKeyDown);
+    doc.addEventListener('pointerdown', onOuterGesture, true);
+    doc.addEventListener('mousedown', onOuterGesture, true);
+  }
 
   return stop;
 }

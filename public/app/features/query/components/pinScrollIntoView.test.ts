@@ -46,7 +46,7 @@ describe('pinScrollIntoView', () => {
     global.ResizeObserver = originalResizeObserver;
   });
 
-  function setup(scope: 'tab' | 'overflow' | 'document' = 'tab') {
+  function setup(scope: 'tab' | 'reflow' | 'overflow' | 'document' = 'tab') {
     const parent = document.createElement('div');
     const element = document.createElement('div');
     parent.appendChild(element);
@@ -55,12 +55,19 @@ describe('pinScrollIntoView', () => {
     boundary = document.createElement('div');
     if (scope === 'tab') {
       boundary.dataset.panelTabScrollBoundary = '';
-    } else if (scope === 'overflow') {
+    } else if (scope === 'overflow' || scope === 'reflow') {
       Object.defineProperty(container, 'scrollHeight', { value: 300 });
     }
     container.style.overflowY = 'auto';
     parent.style.overflowY = 'auto';
-    container.appendChild(parent);
+    if (scope === 'reflow') {
+      const tab = document.createElement('div');
+      tab.dataset.panelTabScrollBoundary = '';
+      tab.appendChild(parent);
+      container.appendChild(tab);
+    } else {
+      container.appendChild(parent);
+    }
     boundary.appendChild(container);
     document.body.appendChild(boundary);
 
@@ -224,6 +231,22 @@ describe('pinScrollIntoView', () => {
     container.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
     expect(onDone).toHaveBeenCalledTimes(1);
     expect(jest.getTimerCount()).toBe(0);
+  });
+
+  it('yields to a splitter outside the tab', () => {
+    const { onDone } = setup();
+    const splitter = document.createElement('div');
+    splitter.setAttribute('role', 'separator');
+    boundary.appendChild(splitter);
+    splitter.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    expect(onDone).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['wheel', 'mousedown', 'keydown'])('yields to outer page %s in reflow', (type) => {
+    const { onDone } = setup('reflow');
+    container.focus();
+    container.dispatchEvent(new KeyboardEvent(type, { key: 'PageDown', bubbles: true }));
+    expect(onDone).toHaveBeenCalledTimes(1);
   });
 
   it('uses the overflowing viewport outside a non-scrolling auto wrapper', () => {
