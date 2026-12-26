@@ -381,8 +381,10 @@ export const useRowCompiler = (dataFrame: DataFrame, nestedFramesFieldName?: str
 
 // Compatible frames have the same field order, but grid keys use each frame's display names.
 function translateSortColumns(sortColumns: SortColumn[], from: Field[], to: Field[]): SortColumn[] {
+  // compileFrameToRecords keeps the last field for each display name.
+  const names = from.map(getDisplayName);
   return sortColumns.map((column) => {
-    const index = from.findIndex((field) => getDisplayName(field) === column.columnKey);
+    const index = names.lastIndexOf(column.columnKey);
     return index < 0 ? column : { ...column, columnKey: getDisplayName(to[index]) };
   });
 }

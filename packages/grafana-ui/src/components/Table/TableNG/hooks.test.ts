@@ -1011,6 +1011,34 @@ describe('TableNG hooks', () => {
       expect(result.current[0].raw[2].active).toBe(true);
     });
 
+    it('sorts by the last field sharing a reference display name', () => {
+      const makeFrame = (labels: string[]) => {
+        const frame = createDataFrame({
+          fields: labels.map((_, index) => ({
+            name: String(index),
+            type: FieldType.number,
+            values: index === 0 ? [1, 2] : [2, 1],
+          })),
+        });
+        frame.fields.forEach((field, index) => {
+          field.state = { displayName: labels[index] };
+        });
+        return frame;
+      };
+      const reference = makeFrame(['shared', 'shared']);
+      const nested = makeFrame(['first', 'last']);
+      const parent = createDataFrame({
+        fields: [{ name: 'nested', type: FieldType.nestedFrames, values: [[nested]] }],
+      });
+      const rows = compileFrameToRecords(['nested'], 'nested')(parent);
+      const { result } = renderHook(() =>
+        useNestedRows(rows, [nested], reference, 'nested', [{ columnKey: 'shared', direction: 'ASC' }])
+      );
+
+      expect(result.current[0].relabeledSort?.columns).toEqual([{ columnKey: 'last', direction: 'ASC' }]);
+      expect(result.current[0].final.map((row) => row['last'])).toEqual([1, 2]);
+    });
+
     it('should apply sorting and filtering', () => {
       const { fields } = setupData();
       const frame = createDataFrame({
