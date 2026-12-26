@@ -993,7 +993,7 @@ describe('TableNG hooks', () => {
         useNestedRows(
           parentRows,
           frame.fields[1].values.map((v) => v[0]),
-          true,
+          frame.fields[1].values[0][0],
           'nested',
           []
         )
@@ -1026,9 +1026,10 @@ describe('TableNG hooks', () => {
       );
 
       const props = { data: frame, width: 500, height: 300 };
+      const nestedData = frame.fields[1].values[0];
       const { result } = renderHook(
         () => ({
-          nested: useNestedRows(frameToRecords(frame), frame.fields[1].values[0], true, 'nested', [
+          nested: useNestedRows(frameToRecords(frame), nestedData, nestedData[0], 'nested', [
             { columnKey: 'age', direction: 'ASC' },
           ]),
           view: useTableFilters(),
@@ -1752,7 +1753,7 @@ describe('TableNG hooks', () => {
         );
       });
 
-      it('handles wrapped text in nested frames', () => {
+      it.each(['original', 'relabeled', 'JSON'])('measures wrapped nested text with %s labels', (label) => {
         fieldsWithWrappedText[0].values[0] = 'Annie Lennox';
         const topFrame = createDataFrame({
           fields: [
@@ -1768,13 +1769,22 @@ describe('TableNG hooks', () => {
         const frameToRecords = compileFrameToRecords(topFrameFieldNames, 'nested');
         rows = frameToRecords(topFrame);
         const nestedFrame = createDataFrame({ fields: fieldsWithWrappedText });
-        const nestedFrameFieldNames = nestedFrame.fields.map((f) => f.name);
-        const nestedFrameToRecords = compileFrameToRecords(nestedFrameFieldNames, 'nested');
-        const nestedRows = nestedFrameToRecords(nestedFrame, 0);
+        if (label === 'JSON') {
+          nestedFrame.fields[0] = {
+            ...nestedFrame.fields[0],
+            type: FieldType.other,
+            values: [{ artist: 'Annie Lennox' }],
+            config: {},
+            state: { displayName: 'Metadata' },
+          };
+        } else if (label === 'relabeled') {
+          nestedFrame.fields[0] = { ...nestedFrame.fields[0], state: { displayName: 'Artist' } };
+        }
 
         const measureHeightFn = jest.fn(() => 40);
         const estimateHeightFn = jest.fn(() => 40);
         const { result } = renderHook(() => {
+          const nestedRows = useNestedRows(rows, [nestedFrame], topFrame.fields[1].values[0][0], 'nested', []);
           const rowHeight = useRowHeight({
             nestedData: [nestedFrame],
             fields: topFrame.fields,
@@ -1784,22 +1794,28 @@ describe('TableNG hooks', () => {
             typographyCtx: { ...typographyCtx, measureHeight: measureHeightFn, estimateHeight: estimateHeightFn },
             hasNestedFrames: true,
             visibleNestedRowCounts: [3],
-            nestedRows: [{ raw: nestedRows, final: nestedRows, filterResult: emptyFilterResult }],
+            nestedRows,
             nestedFields: fieldsWithWrappedText,
             nestedColWidths: [100, 100, 100],
           });
           if (typeof rowHeight !== 'function') {
             throw new Error('Expected rowHeight to be a function');
           }
-          return rowHeight;
+          if (label === 'JSON') {
+            const prepared = nestedRows[0].relabeledFields?.[0];
+            expect(prepared?.display?.(prepared.values[0]).text).toContain('Annie Lennox');
+          }
+          return () => rowHeight(nestedRows[0].final[0]);
         });
 
-        expect(result.current(nestedRows[0])).toEqual(expect.any(Number));
-
+        expect(result.current()).toEqual(expect.any(Number));
+        if (label === 'JSON') {
+          return;
+        }
         expect(measureHeightFn).toHaveBeenCalledWith(
           'Annie Lennox',
           100 - TABLE.CELL_PADDING * 2 - TABLE.BORDER_RIGHT,
-          fieldsWithWrappedText[0],
+          nestedFrame.fields[0],
           0,
           22
         );

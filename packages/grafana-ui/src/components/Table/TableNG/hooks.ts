@@ -45,6 +45,7 @@ import {
   TABLE,
 } from './constants';
 import { getColumnMenuOptions } from './menuOptions';
+import { prepareFieldsForDisplay } from './render-hooks';
 import { getScrollShadowStyles, IS_SAFARI_26 } from './styles';
 import { transformTableFilters } from './transformations/rowProjection';
 import {
@@ -72,6 +73,7 @@ import {
   getTypographyContext,
   getTypographyContextCacheGeneration,
   isFieldFilterable,
+  isVisibleField,
   subscribeToTypographyContextCache,
 } from './utils';
 
@@ -379,28 +381,53 @@ export const useRowCompiler = (dataFrame: DataFrame, nestedFramesFieldName?: str
 
 export const useNestedRows = (
   rows: TableRow[],
-  nestedData: DataFrame[] | undefined,
-  hasNestedFrames: boolean,
+  nestedData: Array<DataFrame | undefined> | undefined,
+  firstFrame: DataFrame | undefined,
   nestedFramesFieldName: string | undefined,
   sortColumns: SortColumn[]
 ): NestedRowEntry[] => {
   const view = useTableFilters();
-  const frameToRecords = useRowCompiler(nestedData?.[0] ?? createDataFrame({ fields: [] }));
+  const theme = useTheme2();
+  const frameToRecords = useRowCompiler(firstFrame ?? createDataFrame({ fields: [] }));
 
   return useMemo(() => {
     const result: NestedRowEntry[] = [];
-    if (!hasNestedFrames || !nestedFramesFieldName || !frameToRecords || !nestedData) {
+    if (!nestedFramesFieldName || !firstFrame || !nestedData) {
       return result;
     }
 
+    const columns = firstFrame.fields;
     for (const parentRow of rows) {
-      // Type guard to check if data exists as it's optional
+      if (parentRow.__depth > 0) {
+        continue;
+      }
+
       const nestedFrame = nestedData[parentRow.__index];
       if (!nestedFrame) {
         continue;
       }
 
-      const rawRows = frameToRecords(nestedFrame, parentRow.__index);
+      const { fields } = nestedFrame;
+      if (
+        fields.length !== columns.length ||
+        fields.some(
+          (field, index) =>
+            field.name !== columns[index].name || isVisibleField(field) !== isVisibleField(columns[index])
+        )
+      ) {
+        result[parentRow.__index] = {
+          raw: [],
+          final: [],
+          filterResult: transformTableFilters([], [], [], parentRow.__index),
+          hasColumnMismatch: true,
+        };
+        continue;
+      }
+
+      // Row keys must match the display names used by this frame's column renderers.
+      const relabeled = fields.some((field, index) => getDisplayName(field) !== getDisplayName(columns[index]));
+      const compileRows = relabeled ? compileFrameToRecords(fields.map(getDisplayName)) : frameToRecords;
+      const rawRows = compileRows(nestedFrame, parentRow.__index);
       const filterResult = transformTableFilters(rawRows, nestedFrame.fields, view?.filters ?? [], parentRow.__index);
       const sortedRows = applySort(
         filterResult.filteredRows,
@@ -408,11 +435,16 @@ export const useNestedRows = (
         sortColumns,
         getColumnTypes(nestedFrame.fields)
       );
-      result[parentRow.__index] = { raw: rawRows, final: sortedRows, filterResult };
+      result[parentRow.__index] = {
+        raw: rawRows,
+        final: sortedRows,
+        filterResult,
+        relabeledFields: relabeled ? prepareFieldsForDisplay(fields.filter(isVisibleField), theme) : undefined,
+      };
     }
 
     return result;
-  }, [hasNestedFrames, nestedFramesFieldName, rows, sortColumns, frameToRecords, nestedData, view]);
+  }, [nestedFramesFieldName, rows, sortColumns, firstFrame, frameToRecords, nestedData, view, theme]);
 };
 
 interface UseHeaderHeightOptions {
@@ -628,13 +660,14 @@ export function useRowHeight({
   const getNestedRowHeightWithCache = useMemo(
     () =>
       createNestedRowHeightCalculator(
+        nestedRows,
         nestedFields,
         nestedColWidths,
         defaultNestedHeight,
         nestedMeasurers,
         visibleNestedRowCounts
       ),
-    [nestedFields, nestedColWidths, defaultNestedHeight, nestedMeasurers, visibleNestedRowCounts]
+    [nestedRows, nestedFields, nestedColWidths, defaultNestedHeight, nestedMeasurers, visibleNestedRowCounts]
   );
 
   const measurers = useMemo(
@@ -1416,6 +1449,7 @@ export function useColumnWidthReset(configuredWidthCount: number) {
 }
 
 function createNestedRowHeightCalculator(
+  nestedRows: NestedRowEntry[],
   nestedFields: Field[],
   nestedColWidths: number[],
   defaultNestedHeight: NonNullable<CSSProperties['height']>,
@@ -1448,7 +1482,7 @@ function createNestedRowHeightCalculator(
     let result = nestedRowCacheEntry[row.__index];
     if (result == null) {
       result = nestedRowCacheEntry[row.__index] = getRowHeight(
-        nestedFields,
+        nestedRows[row.__parentIndex]?.relabeledFields ?? nestedFields,
         row,
         trueNestedColWidths,
         defaultNestedHeight,

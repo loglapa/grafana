@@ -1126,12 +1126,16 @@ export const getDisplayName = (field: Field): string => {
  */
 export const predicateByName = (name: string) => (f: Field) => f.name === name || getDisplayName(f) === name;
 
+export function isVisibleField(field: Field): boolean {
+  return field.type !== FieldType.nestedFrames && field.config.custom?.hideFrom?.viz !== true;
+}
+
 /**
  * @internal
  * returns only fields that are not nested tables and not explicitly hidden
  */
 export function getVisibleFields(fields: Field[]): Field[] {
-  return fields.filter((field) => field.type !== FieldType.nestedFrames && field.config.custom?.hideFrom?.viz !== true);
+  return fields.filter(isVisibleField);
 }
 
 /** Reorders fields by display name and appends unmentioned fields. @internal */
