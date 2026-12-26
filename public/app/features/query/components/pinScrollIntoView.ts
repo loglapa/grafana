@@ -7,6 +7,11 @@ export const SCROLL_PIN_MAX_MS = 5000;
 
 const scrollKeys = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' ']);
 
+function canScroll(element: Element) {
+  const style = getComputedStyle(element);
+  return ['auto', 'scroll', 'overlay'].includes(style.overflowY || style.overflow);
+}
+
 function getScrollContainer(element: HTMLElement): HTMLElement {
   // PanelDataPane wraps ScrollContainer directly. Its viewport may not overflow yet
   // while editors load, and inner layout wrappers can also have overflow: auto.
@@ -15,8 +20,7 @@ function getScrollContainer(element: HTMLElement): HTMLElement {
   let viewport: HTMLElement | undefined;
   let pendingViewport: HTMLElement | undefined;
   for (let ancestor = element.parentElement; ancestor && ancestor !== boundary; ancestor = ancestor.parentElement) {
-    const style = getComputedStyle(ancestor);
-    if (!['auto', 'scroll', 'overlay'].includes(style.overflowY || style.overflow)) {
+    if (!canScroll(ancestor)) {
       continue;
     }
     if (ancestor.scrollHeight > ancestor.clientHeight) {
@@ -72,6 +76,7 @@ export function pinScrollIntoView(element: HTMLElement, onDone?: () => void): ()
       outer.removeEventListener('wheel', onOuterGesture);
       outer.removeEventListener('touchmove', onOuterGesture);
       outer.removeEventListener('keydown', onKeyDown);
+      doc.removeEventListener('keydown', onSplitterKeyDown, true);
       doc.removeEventListener('pointerdown', onOuterGesture, true);
       doc.removeEventListener('mousedown', onOuterGesture, true);
     }
@@ -89,18 +94,47 @@ export function pinScrollIntoView(element: HTMLElement, onDone?: () => void): ()
     target === outer ||
     ((container === doc.documentElement || outer === doc.documentElement) && target === doc.body);
 
+  const onSplitterKeyDown = (event: KeyboardEvent) => {
+    const target = event.target;
+    if (
+      !(target instanceof Element) ||
+      !target.matches('[role="separator"]') ||
+      !target.parentElement?.contains(element)
+    ) {
+      return;
+    }
+    const orientation = target.getAttribute('aria-orientation');
+    if (
+      (orientation !== 'horizontal' && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) ||
+      (orientation !== 'vertical' && (event.key === 'ArrowUp' || event.key === 'ArrowDown'))
+    ) {
+      finish();
+    }
+  };
+
   const onOuterGesture = (event: Event) => {
     const target = event.target;
     if (!(target instanceof Element) || !outer) {
       return;
     }
-    const splitter = target.closest('[role="separator"]');
-    if (splitter?.parentElement?.contains(element) || target === outer) {
-      finish();
-    } else if (event.type === 'wheel' || event.type === 'touchmove') {
-      if (outer !== doc.documentElement || outer.scrollHeight > outer.clientHeight) {
-        finish();
+    if (event.type === 'wheel' || event.type === 'touchmove') {
+      // Recheck overflow after layout changes. An independent pane owns its own gestures.
+      if (event.defaultPrevented) {
+        return;
       }
+      for (let node: Element | null = target; node; node = node.parentElement) {
+        if (node.scrollHeight > node.clientHeight && (node === doc.documentElement || canScroll(node))) {
+          if (node.contains(element)) {
+            finish();
+          }
+          return;
+        }
+        if (node === outer) {
+          return;
+        }
+      }
+    } else if (target === outer || target.closest('[role="separator"]')?.parentElement?.contains(element)) {
+      finish();
     }
   };
 
@@ -176,6 +210,7 @@ export function pinScrollIntoView(element: HTMLElement, onDone?: () => void): ()
     outer.addEventListener('wheel', onOuterGesture, { passive: true });
     outer.addEventListener('touchmove', onOuterGesture, { passive: true });
     outer.addEventListener('keydown', onKeyDown);
+    doc.addEventListener('keydown', onSplitterKeyDown, true);
     doc.addEventListener('pointerdown', onOuterGesture, true);
     doc.addEventListener('mousedown', onOuterGesture, true);
   }

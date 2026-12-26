@@ -56,7 +56,7 @@ describe('pinScrollIntoView', () => {
     if (scope === 'tab') {
       boundary.dataset.panelTabScrollBoundary = '';
     } else if (scope === 'overflow' || scope === 'reflow') {
-      Object.defineProperty(container, 'scrollHeight', { value: 300 });
+      Object.defineProperty(container, 'scrollHeight', { value: 300, configurable: true });
     }
     container.style.overflowY = 'auto';
     parent.style.overflowY = 'auto';
@@ -239,6 +239,52 @@ describe('pinScrollIntoView', () => {
     splitter.setAttribute('role', 'separator');
     boundary.appendChild(splitter);
     splitter.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    expect(onDone).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['wheel', 'touchmove'])('ignores independent pane %s and rechecks outer overflow', (type) => {
+    const { onDone } = setup('reflow');
+    const pane = document.createElement('div');
+    const child = document.createElement('div');
+    pane.appendChild(child);
+    container.appendChild(pane);
+    pane.style.overflowY = 'auto';
+    Object.defineProperty(pane, 'scrollHeight', { value: 200 });
+    child.dispatchEvent(new Event(type, { bubbles: true }));
+    expect(onDone).not.toHaveBeenCalled();
+    Object.defineProperty(container, 'scrollHeight', { value: 0 });
+    container.dispatchEvent(new Event(type, { bubbles: true }));
+    expect(onDone).not.toHaveBeenCalled();
+    Object.defineProperty(container, 'scrollHeight', { value: 300 });
+    container.dispatchEvent(new Event(type, { bubbles: true }));
+    expect(onDone).toHaveBeenCalledTimes(1);
+  });
+
+  it('yields when a shared ancestor starts overflowing after pinning', () => {
+    const { onDone } = setup();
+    const page = document.createElement('div');
+    page.style.overflowY = 'auto';
+    document.body.appendChild(page);
+    page.appendChild(boundary);
+    Object.defineProperty(page, 'scrollHeight', { value: 300 });
+    page.dispatchEvent(new Event('wheel', { bubbles: true }));
+    page.remove();
+    expect(onDone).toHaveBeenCalledTimes(1);
+  });
+
+  it('captures resize arrows before the outside splitter consumes them', () => {
+    const { onDone } = setup('reflow');
+    const splitter = document.createElement('div');
+    splitter.setAttribute('role', 'separator');
+    splitter.setAttribute('aria-orientation', 'vertical');
+    boundary.appendChild(splitter);
+    splitter.addEventListener('keydown', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+    });
+    splitter.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+    expect(onDone).not.toHaveBeenCalled();
+    splitter.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
     expect(onDone).toHaveBeenCalledTimes(1);
   });
 
