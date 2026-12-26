@@ -272,6 +272,88 @@ describe('pinScrollIntoView', () => {
     expect(onDone).toHaveBeenCalledTimes(1);
   });
 
+  it.each(['keydown', 'mousedown'])('recognizes %s after vertical reflow and ignores a sibling pane', (type) => {
+    const { onDone } = setup('reflow');
+    const pane = document.createElement('div');
+    boundary.appendChild(pane);
+    for (const target of [pane, boundary]) {
+      target.style.overflowY = 'auto';
+      target.tabIndex = 0;
+      target.focus();
+      Object.defineProperty(target, 'scrollHeight', { value: 300 });
+      expect(onDone).not.toHaveBeenCalled();
+      target.dispatchEvent(new KeyboardEvent(type, { key: 'PageDown', bubbles: true }));
+    }
+    expect(onDone).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['keydown', 'pointerdown', 'mousedown', 'horizontal wheel', 'shift wheel', 'touch'])(
+    'yields to %s on an ancestor that gains horizontal overflow outside the original viewport',
+    (type) => {
+      const { onDone, fireResize } = setup('reflow');
+      boundary.style.overflowX = 'auto';
+      boundary.tabIndex = 0;
+      boundary.focus();
+      Object.defineProperty(boundary, 'scrollWidth', { value: 300 });
+      if (type === 'touch') {
+        boundary.dispatchEvent(
+          new TouchEvent('touchstart', { bubbles: true, touches: [{ clientX: 50, clientY: 0 } as Touch] })
+        );
+        boundary.dispatchEvent(
+          new TouchEvent('touchmove', { bubbles: true, touches: [{ clientX: 10, clientY: 0 } as Touch] })
+        );
+      } else if (type === 'horizontal wheel' || type === 'shift wheel') {
+        const shiftKey = type === 'shift wheel';
+        boundary.dispatchEvent(
+          new WheelEvent('wheel', { bubbles: true, shiftKey, deltaX: shiftKey ? 0 : 10, deltaY: shiftKey ? 10 : 0 })
+        );
+      } else {
+        boundary.dispatchEvent(new KeyboardEvent(type, { bubbles: true, key: 'ArrowRight' }));
+      }
+      fireResize(200);
+      expect(onDone).toHaveBeenCalledTimes(1);
+      expect(scrollIntoViewSpy).toHaveBeenCalledTimes(1);
+    }
+  );
+
+  it.each(['wheel', 'touch'])('follows %s past a pane only when it can chain', (type) => {
+    const { onDone } = setup('reflow');
+    const pane = document.createElement('div');
+    container.appendChild(pane);
+    pane.style.overflowY = 'auto';
+    Object.defineProperty(pane, 'scrollHeight', { value: 200 });
+    Object.defineProperty(pane, 'clientHeight', { value: 100 });
+    const scroll = () => {
+      if (type === 'wheel') {
+        pane.dispatchEvent(new WheelEvent('wheel', { bubbles: true, deltaY: 20 }));
+      } else {
+        pane.dispatchEvent(
+          new TouchEvent('touchstart', { bubbles: true, touches: [{ clientX: 0, clientY: 50 } as Touch] })
+        );
+        pane.dispatchEvent(
+          new TouchEvent('touchmove', { bubbles: true, touches: [{ clientX: 0, clientY: 30 } as Touch] })
+        );
+      }
+    };
+    scroll();
+    expect(onDone).not.toHaveBeenCalled();
+    pane.scrollTop = 100;
+    // jsdom does not copy overscroll behavior into computed styles.
+    const computedStyle = window.getComputedStyle;
+    const styles = jest.spyOn(window, 'getComputedStyle').mockImplementation((node) => {
+      const style = computedStyle(node);
+      if (node === pane) {
+        style.overscrollBehaviorY = 'contain';
+      }
+      return style;
+    });
+    scroll();
+    styles.mockRestore();
+    expect(onDone).not.toHaveBeenCalled();
+    scroll();
+    expect(onDone).toHaveBeenCalledTimes(1);
+  });
+
   it('captures resize arrows before the outside splitter consumes them', () => {
     const { onDone } = setup('reflow');
     const splitter = document.createElement('div');

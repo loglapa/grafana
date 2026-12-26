@@ -5,11 +5,26 @@
 export const SCROLL_PIN_SETTLE_MS = 1500;
 export const SCROLL_PIN_MAX_MS = 5000;
 
-const scrollKeys = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' ']);
+const scrollKeys = new Set([
+  'ArrowLeft',
+  'ArrowRight',
+  'ArrowUp',
+  'ArrowDown',
+  'PageUp',
+  'PageDown',
+  'Home',
+  'End',
+  ' ',
+]);
 
-function canScroll(element: Element) {
+function canScroll(element: Element, horizontal = false) {
   const style = getComputedStyle(element);
-  return ['auto', 'scroll', 'overlay'].includes(style.overflowY || style.overflow);
+  return ['auto', 'scroll', 'overlay'].includes((horizontal ? style.overflowX : style.overflowY) || style.overflow);
+}
+
+function hasOverflow(node: Element, horizontal: boolean) {
+  const overflow = horizontal ? node.scrollWidth > node.clientWidth : node.scrollHeight > node.clientHeight;
+  return overflow && (node === node.ownerDocument.documentElement || canScroll(node, horizontal));
 }
 
 function getScrollContainer(element: HTMLElement): HTMLElement {
@@ -52,7 +67,7 @@ export function pinScrollIntoView(element: HTMLElement, onDone?: () => void): ()
   const container = getScrollContainer(element);
   const doc = element.ownerDocument;
   const boundary = element.closest('[data-panel-tab-scroll-boundary]');
-  const outer = boundary instanceof HTMLElement ? getScrollContainer(boundary) : undefined;
+  let touch: Touch | undefined;
   const content = element.parentElement;
   element.scrollIntoView({ behavior: 'smooth', block: 'start' });
 
@@ -72,10 +87,11 @@ export function pinScrollIntoView(element: HTMLElement, onDone?: () => void): ()
     container.removeEventListener('pointerdown', onGesture, true);
     container.removeEventListener('mousedown', onGesture, true);
     container.removeEventListener('keydown', onKeyDown);
-    if (outer) {
-      outer.removeEventListener('wheel', onOuterGesture);
-      outer.removeEventListener('touchmove', onOuterGesture);
-      outer.removeEventListener('keydown', onKeyDown);
+    if (boundary) {
+      doc.removeEventListener('touchstart', onTouchStart, true);
+      doc.removeEventListener('wheel', onOuterGesture);
+      doc.removeEventListener('touchmove', onOuterGesture);
+      doc.removeEventListener('keydown', onKeyDown);
       doc.removeEventListener('keydown', onSplitterKeyDown, true);
       doc.removeEventListener('pointerdown', onOuterGesture, true);
       doc.removeEventListener('mousedown', onOuterGesture, true);
@@ -91,8 +107,13 @@ export function pinScrollIntoView(element: HTMLElement, onDone?: () => void): ()
 
   const isViewport = (target: EventTarget | null) =>
     target === container ||
-    target === outer ||
-    ((container === doc.documentElement || outer === doc.documentElement) && target === doc.body);
+    (target === doc.body &&
+      (container === doc.documentElement ||
+        (boundary && (hasOverflow(doc.documentElement, false) || hasOverflow(doc.documentElement, true))))) ||
+    (boundary &&
+      target instanceof Element &&
+      target.contains(boundary) &&
+      (hasOverflow(target, false) || hasOverflow(target, true)));
 
   const onSplitterKeyDown = (event: KeyboardEvent) => {
     const target = event.target;
@@ -112,29 +133,57 @@ export function pinScrollIntoView(element: HTMLElement, onDone?: () => void): ()
     }
   };
 
+  const onTouchStart = (event: TouchEvent) => {
+    touch = event.touches[0];
+  };
+
   const onOuterGesture = (event: Event) => {
     const target = event.target;
-    if (!(target instanceof Element) || !outer) {
+    if (!(target instanceof Element)) {
       return;
     }
-    if (event.type === 'wheel' || event.type === 'touchmove') {
-      // Recheck overflow after layout changes. An independent pane owns its own gestures.
-      if (event.defaultPrevented) {
+    if (event.type !== 'wheel' && event.type !== 'touchmove') {
+      if (isViewport(target) || target.closest('[role="separator"]')?.parentElement?.contains(element)) {
+        finish();
+      }
+      return;
+    }
+    if (event.defaultPrevented) {
+      return;
+    }
+
+    let dx = 0;
+    let dy = 0;
+    if (event instanceof WheelEvent) {
+      dx = event.deltaX || (event.shiftKey ? event.deltaY : 0);
+      dy = event.shiftKey ? 0 : event.deltaY;
+    } else if (typeof TouchEvent !== 'undefined' && event instanceof TouchEvent) {
+      const next = event.touches[0];
+      if (touch && next) {
+        dx = touch.clientX - next.clientX;
+        dy = touch.clientY - next.clientY;
+      }
+      touch = next;
+    }
+
+    // Follow the gesture through independent panes only at a scroll limit.
+    const horizontal = Math.abs(dx) > Math.abs(dy);
+    const delta = horizontal ? dx : dy;
+    for (let node: Element | null = target; node; node = node.parentElement) {
+      if (!hasOverflow(node, horizontal) && (delta !== 0 || !hasOverflow(node, true))) {
+        continue;
+      }
+      if (node.contains(element)) {
+        finish();
         return;
       }
-      for (let node: Element | null = target; node; node = node.parentElement) {
-        if (node.scrollHeight > node.clientHeight && (node === doc.documentElement || canScroll(node))) {
-          if (node.contains(element)) {
-            finish();
-          }
-          return;
-        }
-        if (node === outer) {
-          return;
-        }
+      const offset = horizontal ? node.scrollLeft : node.scrollTop;
+      const limit = horizontal ? node.scrollWidth - node.clientWidth : node.scrollHeight - node.clientHeight;
+      const style = getComputedStyle(node);
+      const behavior = (horizontal ? style.overscrollBehaviorX : style.overscrollBehaviorY) || style.overscrollBehavior;
+      if (!delta || (delta < 0 ? offset > 0 : offset < limit) || behavior === 'contain' || behavior === 'none') {
+        return;
       }
-    } else if (target === outer || target.closest('[role="separator"]')?.parentElement?.contains(element)) {
-      finish();
     }
   };
 
@@ -206,10 +255,11 @@ export function pinScrollIntoView(element: HTMLElement, onDone?: () => void): ()
   container.addEventListener('pointerdown', onGesture, true);
   container.addEventListener('mousedown', onGesture, true);
   container.addEventListener('keydown', onKeyDown);
-  if (outer) {
-    outer.addEventListener('wheel', onOuterGesture, { passive: true });
-    outer.addEventListener('touchmove', onOuterGesture, { passive: true });
-    outer.addEventListener('keydown', onKeyDown);
+  if (boundary) {
+    doc.addEventListener('touchstart', onTouchStart, { capture: true, passive: true });
+    doc.addEventListener('wheel', onOuterGesture, { passive: true });
+    doc.addEventListener('touchmove', onOuterGesture, { passive: true });
+    doc.addEventListener('keydown', onKeyDown);
     doc.addEventListener('keydown', onSplitterKeyDown, true);
     doc.addEventListener('pointerdown', onOuterGesture, true);
     doc.addEventListener('mousedown', onOuterGesture, true);
