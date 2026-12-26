@@ -166,24 +166,33 @@ export function pinScrollIntoView(element: HTMLElement, onDone?: () => void): ()
       touch = next;
     }
 
-    // Follow the gesture through independent panes only at a scroll limit.
-    const horizontal = Math.abs(dx) > Math.abs(dy);
-    const delta = horizontal ? dx : dy;
-    for (let node: Element | null = target; node; node = node.parentElement) {
-      if (!hasOverflow(node, horizontal) && (delta !== 0 || !hasOverflow(node, true))) {
-        continue;
+    // Each axis can chain independently through a different set of panes.
+    const reachesViewport = (horizontal: boolean, delta: number) => {
+      for (let node: Element | null = target; node; node = node.parentElement) {
+        if (!hasOverflow(node, horizontal) && (delta !== 0 || !hasOverflow(node, true))) {
+          continue;
+        }
+        if (node.contains(element)) {
+          return true;
+        }
+        const offset = horizontal ? node.scrollLeft : node.scrollTop;
+        const limit = horizontal ? node.scrollWidth - node.clientWidth : node.scrollHeight - node.clientHeight;
+        // Offsets can be fractional while the dimensions used for the limit are rounded.
+        const tolerance = Math.min(1, limit / 2);
+        if (!delta || (delta < 0 ? offset > tolerance : limit - offset > tolerance)) {
+          return false;
+        }
+        const style = getComputedStyle(node);
+        const behavior =
+          (horizontal ? style.overscrollBehaviorX : style.overscrollBehaviorY) || style.overscrollBehavior;
+        if (behavior === 'contain' || behavior === 'none') {
+          return false;
+        }
       }
-      if (node.contains(element)) {
-        finish();
-        return;
-      }
-      const offset = horizontal ? node.scrollLeft : node.scrollTop;
-      const limit = horizontal ? node.scrollWidth - node.clientWidth : node.scrollHeight - node.clientHeight;
-      const style = getComputedStyle(node);
-      const behavior = (horizontal ? style.overscrollBehaviorX : style.overscrollBehaviorY) || style.overscrollBehavior;
-      if (!delta || (delta < 0 ? offset > 0 : offset < limit) || behavior === 'contain' || behavior === 'none') {
-        return;
-      }
+      return false;
+    };
+    if (((dy || !dx) && reachesViewport(false, dy)) || (dx && reachesViewport(true, dx))) {
+      finish();
     }
   };
 

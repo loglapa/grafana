@@ -316,6 +316,54 @@ describe('pinScrollIntoView', () => {
     }
   );
 
+  it.each([
+    [30, 10, 100],
+    [0, 10, 99.6],
+    [0, -10, 0.4],
+  ])('releases for chained wheel deltas (%i, %i) at offset %f', (deltaX, deltaY, offset) => {
+    const { onDone } = setup('reflow');
+    const pane = document.createElement('div');
+    container.appendChild(pane);
+    pane.style.overflowY = 'auto';
+    Object.defineProperty(pane, 'scrollHeight', { value: 200 });
+    Object.defineProperty(pane, 'clientHeight', { value: 100 });
+    pane.scrollTop = offset;
+    pane.dispatchEvent(new WheelEvent('wheel', { bubbles: true, deltaX, deltaY }));
+    expect(onDone).toHaveBeenCalledTimes(1);
+  });
+
+  it('follows the smaller horizontal component of a diagonal touch', () => {
+    const { onDone } = setup('reflow');
+    boundary.style.overflowX = 'auto';
+    Object.defineProperty(boundary, 'scrollWidth', { value: 300 });
+    const pane = document.createElement('div');
+    container.appendChild(pane);
+    pane.style.overflowY = 'auto';
+    Object.defineProperty(pane, 'scrollHeight', { value: 200 });
+    Object.defineProperty(pane, 'clientHeight', { value: 100 });
+    pane.dispatchEvent(
+      new TouchEvent('touchstart', { bubbles: true, touches: [{ clientX: 50, clientY: 50 } as Touch] })
+    );
+    pane.dispatchEvent(
+      new TouchEvent('touchmove', { bubbles: true, touches: [{ clientX: 40, clientY: 10 } as Touch] })
+    );
+    expect(onDone).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the pin while a one-pixel pane can still scroll', () => {
+    const { onDone } = setup('reflow');
+    const pane = document.createElement('div');
+    container.appendChild(pane);
+    pane.style.overflowY = 'auto';
+    Object.defineProperty(pane, 'scrollHeight', { value: 101 });
+    Object.defineProperty(pane, 'clientHeight', { value: 100 });
+    pane.dispatchEvent(new WheelEvent('wheel', { bubbles: true, deltaY: 1 }));
+    expect(onDone).not.toHaveBeenCalled();
+    pane.scrollTop = 1;
+    pane.dispatchEvent(new WheelEvent('wheel', { bubbles: true, deltaY: 1 }));
+    expect(onDone).toHaveBeenCalledTimes(1);
+  });
+
   it.each(['wheel', 'touch'])('follows %s past a pane only when it can chain', (type) => {
     const { onDone } = setup('reflow');
     const pane = document.createElement('div');
