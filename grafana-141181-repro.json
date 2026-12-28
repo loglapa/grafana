@@ -1,0 +1,53 @@
+{
+  "title": "Nested table with different span attributes",
+  "schemaVersion": 40,
+  "panels": [
+    {
+      "id": 1,
+      "type": "table",
+      "title": "Expand traces A, B, then C",
+      "description": "A and B have different span attributes. C has no second field. The parent trace list should remain visible.",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 16
+      },
+      "datasource": {
+        "type": "grafana-testdata-datasource",
+        "uid": "${DS_TESTDATA}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-testdata-datasource",
+            "uid": "${DS_TESTDATA}"
+          },
+          "scenarioId": "raw_frame",
+          "rawFrameContent": "[{\"length\": 3, \"fields\": [{\"name\": \"Trace\", \"values\": [\"A - reference\", \"B - different attribute\", \"C - missing second column\"], \"type\": \"string\", \"config\": {}}, {\"name\": \"Spans\", \"values\": [[{\"fields\": [{\"name\": \"Span\", \"values\": [\"start\", \"finish\"], \"type\": \"string\", \"config\": {}}, {\"name\": \"http.method\", \"values\": [\"GET\", \"GET\"], \"type\": \"string\", \"config\": {}}], \"length\": 2}], [{\"fields\": [{\"name\": \"Span\", \"values\": [\"start\", \"finish\"], \"type\": \"string\", \"config\": {}}, {\"name\": \"db.statement\", \"values\": [\"SELECT 1\", \"SELECT 1\"], \"type\": \"string\", \"config\": {}}], \"length\": 2}], [{\"fields\": [{\"name\": \"Span\", \"values\": [\"start\", \"finish\"], \"type\": \"string\", \"config\": {}}], \"length\": 2}]], \"type\": \"nestedFrames\", \"config\": {}}]}]"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true
+      }
+    }
+  ],
+  "time": {
+    "from": "now-1h",
+    "to": "now"
+  },
+  "__inputs": [
+    {
+      "name": "DS_TESTDATA",
+      "label": "TestData",
+      "type": "datasource",
+      "pluginId": "grafana-testdata-datasource",
+      "pluginName": "TestData"
+    }
+  ]
+}
