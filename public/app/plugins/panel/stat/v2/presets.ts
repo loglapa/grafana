@@ -158,9 +158,10 @@ export const statV2PresetsSupplier: VisualizationPresetsSupplier<StatV2Options, 
     return [];
   }
 
-  const { frameCount } = dataSummary;
+  const seriesCount =
+    dataSummary.frameCount === 1 ? dataSummary.fieldCountByType(FieldType.number) : dataSummary.frameCount;
 
-  if (frameCount === 1) {
+  if (seriesCount === 1) {
     return [
       mediumWashPreset(),
       smallWashPreset(),
@@ -172,7 +173,7 @@ export const statV2PresetsSupplier: VisualizationPresetsSupplier<StatV2Options, 
     ];
   }
 
-  if (frameCount < FEW_SERIES_THRESHOLD) {
+  if (seriesCount < FEW_SERIES_THRESHOLD) {
     return [columnsWashPreset(), bandsWashPreset(), columnsPreset(), bandsPreset()];
   }
 

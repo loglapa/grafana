@@ -2,11 +2,11 @@ import { createDataFrame, FieldType, getPanelDataSummary } from '@grafana/data';
 
 import { statV2PresetsSupplier } from './presets';
 
-function frame(name: string) {
+function frame(...names: string[]) {
   return createDataFrame({
     fields: [
       { name: 'time', type: FieldType.time, values: [1, 2, 3] },
-      { name, type: FieldType.number, values: [10, 20, 30] },
+      ...names.map((name) => ({ name, type: FieldType.number, values: [10, 20, 30] })),
     ],
   });
 }
@@ -27,6 +27,18 @@ describe('statV2PresetsSupplier', () => {
 
     expect(options.map((o) => o?.size)).toEqual(expect.arrayContaining(['small', 'medium', 'large']));
     expect(options.map((o) => o?.layout)).toEqual(expect.arrayContaining(['wide', 'tall']));
+  });
+
+  it('offers columns and bands for two numeric fields in one frame', () => {
+    const dataSummary = getPanelDataSummary([frame('first', 'second')]);
+
+    const presets = statV2PresetsSupplier({ dataSummary }) ?? [];
+    expect(presets.map((preset) => preset.name)).toEqual([
+      'Columns wash',
+      'Bands wash',
+      'Columns',
+      'Bands',
+    ]);
   });
 
   it('offers columns and bands for a few series', () => {
