@@ -4,6 +4,12 @@ import { VizOrientation } from '@grafana/data';
 
 import { VizRepeater, type VizRepeaterRenderValueProps } from './VizRepeater';
 
+let mockContentWidth = 0;
+jest.mock('react-use/lib/useMeasure', () => ({
+  __esModule: true,
+  default: () => [undefined, { width: mockContentWidth }],
+}));
+
 type Value = { label: string };
 
 const makeValues = (labels: string[]) => labels.map((label) => ({ label }));
@@ -255,6 +261,34 @@ describe('VizRepeater', () => {
         const lastItem = outerDiv.children[outerDiv.children.length - 1] as HTMLElement;
         expect(lastItem).toHaveStyle({ [marginProperty]: '0px' });
       });
+    });
+  });
+
+  describe('wrapped columns', () => {
+    afterEach(() => {
+      mockContentWidth = 0;
+    });
+
+    it.each([
+      { measured: 0, height: 180, columns: 2, width: 180 },
+      { measured: 352, height: 180, columns: 2, width: 176 },
+      { measured: 345, height: 180, columns: 1, width: 345 },
+      { measured: 345, height: 256, columns: 2, width: 180 },
+    ])('uses $columns columns at measured width $measured and height $height', ({ measured, height, columns, width }) => {
+      mockContentWidth = measured;
+      const renderValue = makeRepeatedViz();
+      render(
+        <VizRepeater
+          {...defaultProps}
+          width={360}
+          height={height}
+          itemSpacing={0}
+          getLayout={() => ({ orientation: VizOrientation.Vertical, minVizWidth: 176, minVizHeight: 128, wrap: true })}
+          renderValue={renderValue}
+        />
+      );
+
+      expect(renderValue).toHaveBeenCalledWith(expect.objectContaining({ columns, width, height: 128 }));
     });
   });
 

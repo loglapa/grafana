@@ -1,4 +1,5 @@
 import { memo, useState, type CSSProperties, type JSX } from 'react';
+import useMeasure from 'react-use/lib/useMeasure';
 
 import { VizOrientation } from '@grafana/data';
 
@@ -75,6 +76,8 @@ function VizRepeaterComponent<V, D = {}>({
   const minVizWidth = layout ? layout.minVizWidth : defaultMinVizWidth;
   const minVizHeight = layout ? layout.minVizHeight : defaultMinVizHeight;
   const wrap = Boolean(layout?.wrap && minVizWidth);
+
+  const [measure, { width: contentWidth }] = useMeasure<HTMLDivElement>();
 
   if (autoGrid && orientation === VizOrientation.Auto) {
     const grid = calculateGridDimensions(width, height, itemSpacing, values.length);
@@ -171,16 +174,21 @@ function VizRepeaterComponent<V, D = {}>({
       vizHeight = height;
       vizWidth = Math.max(width / values.length - itemSpacing + itemSpacing / values.length, minVizWidth ?? 0);
       if (wrap) {
-        columns = clamp(Math.floor(width / (minVizWidth ?? 1)), 1, values.length);
+        const columnsAt = (available: number) => clamp(Math.floor(available / (minVizWidth ?? 1)), 1, values.length);
+        // Check the full width first so a previous scrollbar cannot keep itself alive after a resize.
+        const fullRows = Math.ceil(values.length / columnsAt(width));
+        const scrolls = fullRows > 1 && fullRows * (minVizHeight ?? 0) > height;
+        const availableWidth = scrolls && contentWidth > 0 ? Math.min(width, contentWidth) : width;
+        columns = columnsAt(availableWidth);
         const rows = Math.ceil(values.length / columns);
-        vizWidth = Math.floor(width / columns);
+        vizWidth = Math.floor(availableWidth / columns);
         vizHeight = rows > 1 ? Math.max(height / rows, minVizHeight ?? 0) : height;
         repeaterStyle.flexWrap = 'wrap';
         repeaterStyle.alignContent = 'flex-start';
         repeaterStyle.justifyContent = 'flex-start';
         repeaterStyle.height = `${height}px`;
         repeaterStyle.overflowX = 'hidden';
-        repeaterStyle.overflowY = rows > 1 ? 'auto' : 'hidden';
+        repeaterStyle.overflowY = scrolls ? 'auto' : 'hidden';
       }
   }
 
@@ -192,7 +200,7 @@ function VizRepeaterComponent<V, D = {}>({
   const alignmentFactors = getAlignmentFactors ? getAlignmentFactors(values, vizWidth, vizHeight) : ({} as D);
 
   return (
-    <div style={repeaterStyle}>
+    <div ref={wrap ? measure : undefined} style={repeaterStyle}>
       {values.map((value, index) => {
         return (
           <div key={index} style={getItemStylesForIndex(itemStyles, index, values.length)}>
